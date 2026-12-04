@@ -15,7 +15,7 @@ git diff --quiet && git diff --cached --quiet || { echo "Modifications non commi
 STAGE="$(mktemp -d)"
 DEST="$STAGE" ./build.sh "$VERSION"
 rm -rf "$DIST"
-DIST="$DIST" /Volumes/SKYRIM/TOOLS/MAC/_tools/notarize_app.sh "$STAGE/kYNEDIT.app"
+DIST="$DIST" "/Volumes/OWC 6To/TAF/DEV/_TOOLS/notarize_app.sh" "$STAGE/kYNEDIT.app"
 ZIP="$DIST/kYNEDIT-$VERSION.zip"
 mv "$DIST/kYNEDIT.zip" "$ZIP"
 rm -rf "$STAGE"
