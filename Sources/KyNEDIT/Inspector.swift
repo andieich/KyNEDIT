@@ -95,7 +95,7 @@ struct InspectorPanel: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 4) {
                                 ForEach(ExportPreset.allCases, id: \.self) { p in
-                                    Text(p.label).font(.system(size: 11)).lineLimit(1).fixedSize()
+                                    Text(p.label).font(.system(size: 11)).lineLimit(1)
                                         .padding(.horizontal, 7).padding(.vertical, 4)
                                         .background(model.exports.preset == p ? Color(hex: 0x404040) : Socle.control, in: RoundedRectangle(cornerRadius: 4))
                                         .foregroundColor(model.exports.preset == p ? Socle.textStrong : Socle.text)

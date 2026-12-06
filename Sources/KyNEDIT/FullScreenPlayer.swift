@@ -72,14 +72,10 @@ struct FullScreenPlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            Group {
-                if p.usesBRAW { if let img = p.brawImage { Image(decorative: img, scale: 1).resizable().aspectRatio(contentMode: .fit) } }
-                else if p.playable { VideoSurface(player: p.player) }
-                else { Text(L(p.clip?.isRaw == true ? "player.raw" : "player.unsupported")).font(.system(size: 13)).foregroundColor(Socle.subtle) }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture { controlsVisible ? hide() : wake() }
+            ClipSurface(model: model)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { controlsVisible ? hide() : wake() }
             VStack {
                 Spacer()
                 VStack(spacing: 10) {
@@ -96,9 +92,10 @@ struct FullScreenPlayerView: View {
             .opacity(controlsVisible ? 1 : 0)
             VStack {
                 HStack { Spacer()
+                    ZoomControl(model: model)
                     Text("✕").font(.system(size: 16)).foregroundColor(.white.opacity(0.8))
                         .padding(10).contentShape(Rectangle()).onTapGesture { model.closeFullScreen() }
-                }
+                }.padding(.trailing, 8)
                 Spacer()
             }
             .opacity(controlsVisible ? 1 : 0)

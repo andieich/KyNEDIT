@@ -2,6 +2,14 @@ import SwiftUI
 import AVFoundation
 import CoreImage
 
+/// Niveau de zoom de la visionneuse (barre d'outils façon Kyno) : partagé entre le lecteur de l'explorateur
+/// et le plein écran, pour que l'un retrouve le zoom choisi dans l'autre.
+enum ZoomLevel: Equatable {
+    case fit
+    case percent(Int)
+    var label: String { if case .percent(let p) = self { return "\(p)%" }; return L("zoom.fit") }
+}
+
 @MainActor @Observable
 final class PlayerModel {
     let player = AVPlayer()
@@ -22,6 +30,10 @@ final class PlayerModel {
     /// Clip Blackmagic RAW : images décodées une à une par le SDK (AVPlayer ne lit pas ce format).
     var usesBRAW = false
     var brawImage: CGImage?
+    var zoom: ZoomLevel = .fit
+    /// « Éteindre » l'aperçu (comportement Kyno) : arrête le décodage BRAW et masque l'image, pour économiser le
+    /// CPU/GPU quand on veut juste parcourir la liste sans regarder chaque image — le son/la position ne bougent pas.
+    var previewEnabled = true { didSet { if !previewEnabled { brawImage = nil } else if usesBRAW { showBRAWFrame(at: time) } } }
     /// Incrémenté à chaque ouverture de clip ou raccourci traité : la visionneuse plein écran s'en sert pour reposter ses commandes visibles.
     var activityTick = 0
     private var braw: RawDecoder?
@@ -50,7 +62,7 @@ final class PlayerModel {
 
     func open(_ clip: Clip, info: MediaInfo?) async {
         player.pause()
-        self.clip = clip; time = 0; rate = 0; markIn = nil; markOut = nil; activityTick += 1
+        self.clip = clip; time = 0; rate = 0; markIn = nil; markOut = nil; activityTick += 1; zoom = .fit
         fps = (info?.fps ?? 0) > 0 ? info!.fps : 25
         duration = info?.duration ?? 0
         brawTask?.cancel(); playLoop?.cancel(); braw = nil; brawImage = nil; usesBRAW = false
@@ -97,7 +109,7 @@ final class PlayerModel {
 
     /// Décode (hors du fil principal) l'image BRAW à l'instant `t`, lui applique la LUT active s'il y en a une, et l'affiche.
     private func decodeBRAW(at t: Double) async {
-        guard let handle = braw else { return }
+        guard previewEnabled, let handle = braw else { return }
         let index = brawIndex(t), cube = lutEnabled ? lutCube : nil
         let image: CGImage? = await withCheckedContinuation { c in
             DispatchQueue.global(qos: .userInitiated).async {

@@ -87,6 +87,31 @@ struct ContentView: View {
         .onAppear { // ouverture automatique d'un dossier pour les essais (KYNEDIT_OPEN=/chemin)
             if let p = ProcessInfo.processInfo.environment["KYNEDIT_OPEN"] { model.open(URL(fileURLWithPath: p)) }
         }
+        // Un bug d'AppKit rogne par moments les bords de la fenêtre (colonne de dossiers à gauche, inspecteur à
+        // droite) après un changement qui touche la forme du contenu — sélectionner un clip (inspecteur/lecteur qui
+        // apparaissent) ou redimensionner le panneau de dossiers en sont deux déclencheurs observés. La parade
+        // (déjà utilisée pour la sortie du plein écran, voir FullScreenPlayer) : faire varier la largeur de la
+        // fenêtre d'un point, aller-retour, force AppKit à relire sa mise en page. On l'arme ici aussi, avec un
+        // court délai qu'on relance à chaque nouveau changement : un seul passage après que les changements
+        // (y compris un glisser continu) se sont arrêtés, pas un par changement.
+        .onChange(of: model.selected) { _, _ in scheduleNudge() }
+        .onChange(of: sidebarWidth) { _, _ in scheduleNudge() }
+    }
+
+    @State private var nudgeWorkItem: DispatchWorkItem?
+
+    private func scheduleNudge() {
+        nudgeWorkItem?.cancel()
+        let item = DispatchWorkItem {
+            guard let w = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+            var f = w.frame
+            f.size.width += 1
+            w.setFrame(f, display: true)
+            f.size.width -= 1
+            w.setFrame(f, display: true)
+        }
+        nudgeWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
     }
 }
 

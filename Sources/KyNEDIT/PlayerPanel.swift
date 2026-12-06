@@ -24,18 +24,14 @@ struct PlayerPanel: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ZStack {
-                Color.black
-                if p.usesBRAW { if let img = p.brawImage { Image(decorative: img, scale: 1).resizable().aspectRatio(contentMode: .fit) } }
-                else if p.playable { VideoSurface(player: p.player) }
-                else { Text(L(p.clip?.isRaw == true ? "player.raw" : "player.unsupported")).font(.system(size: 12)).foregroundColor(Socle.subtle).multilineTextAlignment(.center).padding(16) }
-            }
+            ZStack { Color.black; ClipSurface(model: model) }
             .frame(width: 400, height: 225).frame(maxHeight: .infinity)
             Divider().overlay(Socle.border)
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(p.clip?.name ?? "").font(.system(size: 13, weight: .semibold)).foregroundColor(Socle.textStrong).lineLimit(1)
                     Spacer()
+                    ZoomControl(model: model)
                     Text("✕").foregroundColor(Socle.muted).contentShape(Rectangle()).onTapGesture { model.deselect() }
                 }
                 HStack(spacing: 14) {
@@ -55,11 +51,11 @@ struct PlayerPanel: View {
                         Button(L("player.lut.choose")) { chooseLUT() }
                     } label: {
                         Text(p.lutName.map { $0.count > 12 ? String($0.prefix(12)) + "…" : $0 } ?? L("player.lut"))
-                            .font(.system(size: 12, weight: .semibold)).tracking(0.5).lineLimit(1).fixedSize()
+                            .font(.system(size: 12, weight: .semibold)).tracking(0.5).lineLimit(1)
                             .padding(.horizontal, 14).frame(height: 28)
                             .background(Socle.control, in: RoundedRectangle(cornerRadius: 5))
                             .foregroundColor(Socle.text)
-                    }.menuStyle(.borderlessButton).fixedSize()
+                    }.menuStyle(.borderlessButton)
                     if p.lutName != nil {
                         Text(p.lutEnabled ? "●" : "○").font(.system(size: 13)).frame(width: 28, height: 28)
                             .foregroundColor(p.lutEnabled ? Socle.accentText : Socle.subtle)
