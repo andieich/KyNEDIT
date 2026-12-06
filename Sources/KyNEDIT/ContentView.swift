@@ -7,7 +7,6 @@ enum Tab: CaseIterable { case explorer, atelier, convert, offload, exports, perf
 struct ContentView: View {
     @State private var model = AppModel()
     private var tab: Tab { get { model.tab } nonmutating set { model.tab = newValue } }
-    private let updateTimer = Timer.publish(every: 600, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -69,8 +68,6 @@ struct ContentView: View {
                 w.setFrame(NSRect(x: v.midX - size.width / 2, y: v.midY - size.height / 2, width: size.width, height: size.height), display: true)
             }
         }
-        .onAppear { Updater.shared.isBusy = { [exports = model.exports] in exports.pendingCount > 0 }; Updater.shared.tick() }
-        .onReceive(updateTimer) { _ in Updater.shared.tick() }
         .onAppear { // ouverture automatique d'un dossier pour les essais (KYNEDIT_OPEN=/chemin)
             if let p = ProcessInfo.processInfo.environment["KYNEDIT_OPEN"] { model.open(URL(fileURLWithPath: p)) }
         }
@@ -105,14 +102,7 @@ struct Sidebar: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L("sidebar.volumes").uppercased()).font(.system(size: 10.5)).tracking(0.8)
                     .foregroundColor(Socle.subtle).padding(.bottom, 6)
-                ForEach(model.volumes, id: \.self) { v in
-                    let name = (try? v.resourceValues(forKeys: [.volumeNameKey]).volumeName) ?? v.lastPathComponent
-                    Text(name).font(.system(size: 12)).lineLimit(1)
-                        .foregroundColor(model.root == v ? Socle.textStrong : Socle.text)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4).padding(.horizontal, 8)
-                        .background(model.root == v ? Color(hex: 0x303030) : .clear, in: RoundedRectangle(cornerRadius: 4))
-                        .contentShape(Rectangle()).onTapGesture { model.open(v) }
-                }
+                ForEach(model.volumeNodes, id: \.url) { node in FolderRow(node: node, model: model) }
             }.padding(12)
         }
         .background(Socle.surface)
@@ -164,7 +154,9 @@ struct ClipList: View {
                     }
                     .font(.system(size: 12)).listRowInsets(EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 7))
                     .listRowSeparator(.hidden).listRowBackground(model.selection.contains(c.path) ? Socle.control : Color.clear)
-                    .contentShape(Rectangle()).onTapGesture { model.click(c) }.clipMenu(c, model)
+                    .contentShape(Rectangle())
+                    .gesture(TapGesture(count: 2).onEnded { model.openFullScreen(c) }.exclusively(before: TapGesture(count: 1).onEnded { model.click(c) }))
+                    .clipMenu(c, model)
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
             }
@@ -177,6 +169,11 @@ struct ClipList: View {
     }
     private var filters: some View {
         HStack(spacing: 10) {
+            HStack(spacing: 4) {
+                Text(model.includeSubfolders ? "☑" : "☐").foregroundColor(Socle.accentText)
+                Text(L("filter.subfolders")).lineLimit(1)
+            }.font(.system(size: 11)).foregroundColor(Socle.muted).contentShape(Rectangle())
+                .onTapGesture { model.includeSubfolders.toggle() }
             Menu {
                 Button(L("filter.res.all")) { model.heightMin = 0 }
                 ForEach([(720, "HD 720+"), (1080, "Full HD 1080+"), (1440, "2K 1440+"), (2160, "UHD 2160+"), (4320, "8K 4320+")], id: \.0) { h in Button(h.1) { model.heightMin = h.0 } }

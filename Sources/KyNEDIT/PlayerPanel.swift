@@ -49,8 +49,24 @@ struct PlayerPanel: View {
                 HStack(spacing: 8) {
                     button(L("player.marker")) { p.addMarker() }
                     button(L("player.subclip"), main: true) { p.addSubclip() }
-                    button(p.lutName.map { $0.count > 12 ? String($0.prefix(12)) + "…" : $0 } ?? L("player.lut")) { chooseLUT() }
-                    if p.lutName != nil { button("✕") { p.applyLUT(nil) }.help(L("player.nolut")) }
+                    Menu {
+                        LUTMenuContent(nodes: LUTLibrary.tree) { p.applyLUT($0) }
+                        if !LUTLibrary.tree.isEmpty { Divider() }
+                        Button(L("player.lut.choose")) { chooseLUT() }
+                    } label: {
+                        Text(p.lutName.map { $0.count > 12 ? String($0.prefix(12)) + "…" : $0 } ?? L("player.lut"))
+                            .font(.system(size: 12, weight: .semibold)).tracking(0.5).lineLimit(1).fixedSize()
+                            .padding(.horizontal, 14).frame(height: 28)
+                            .background(Socle.control, in: RoundedRectangle(cornerRadius: 5))
+                            .foregroundColor(Socle.text)
+                    }.menuStyle(.borderlessButton).fixedSize()
+                    if p.lutName != nil {
+                        Text(p.lutEnabled ? "●" : "○").font(.system(size: 13)).frame(width: 28, height: 28)
+                            .foregroundColor(p.lutEnabled ? Socle.accentText : Socle.subtle)
+                            .contentShape(Rectangle()).onTapGesture { p.toggleLUT() }
+                            .help(p.lutEnabled ? L("player.lut.on") : L("player.lut.off"))
+                        button("✕") { p.applyLUT(nil) }.help(L("player.nolut"))
+                    }
                     Spacer(minLength: 4)
                     ForEach(NLE.allCases, id: \.self) { n in button(n.title.uppercased()) { model.sendToNLE(n) }.help(L("exchange.hint")) }
                 }
@@ -87,6 +103,18 @@ struct PlayerPanel: View {
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Contenu récursif du menu LUT : un item par .cube, un sous-menu par dossier de catégorie DaVinci.
+struct LUTMenuContent: View {
+    let nodes: [LUTNode]
+    let onPick: (URL) -> Void
+    var body: some View {
+        ForEach(nodes) { n in
+            if n.isFolder { Menu(n.name) { LUTMenuContent(nodes: n.children, onPick: onPick) } }
+            else { Button(n.name) { onPick(n.url!) } }
+        }
     }
 }
 

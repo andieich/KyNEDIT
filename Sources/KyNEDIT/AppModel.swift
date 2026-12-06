@@ -22,6 +22,10 @@ final class AppModel {
     var colorFilter = 0 { didSet { refresh() } }
     var heightMin = 0 { didSet { refresh(); probeMissing() } }
     var fpsFilter = 0.0 { didSet { refresh(); probeMissing() } }
+    /// Inclut les sous-dossiers du dossier ouvert (vue à plat) ; désactivé, seul le dossier courant est listé.
+    var includeSubfolders = true { didSet { refresh() } }
+    /// Vrai pendant que la visionneuse plein écran est ouverte : les flèches gauche/droite changent de clip au lieu d'avancer image par image.
+    var fullScreen = false
     private var probeTask: Task<Void, Never>?
 
     /// Lit en arrière-plan les en-têtes des vidéos du dossier (quelques-unes à la fois) pour que les filtres de résolution et de cadence les voient.
@@ -49,6 +53,7 @@ final class AppModel {
     var scanning = false
     var scanned = 0
     var volumes: [URL] = []
+    var volumeNodes: [FolderTreeNode] = []
     private var lastRefresh = 0
     private var scanTask: Task<Void, Never>?
     private var listTask: Task<Void, Never>?
@@ -65,6 +70,14 @@ final class AppModel {
                 }
                 guard let self, self.selected != nil, !flags.contains(.command) else { return false }
                 if (NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first)?.firstResponder is NSText { return false }
+                if self.fullScreen {
+                    switch code {
+                    case 123: self.previousClip(); return true   // flèche gauche : clip précédent
+                    case 124: self.nextClip(); return true        // flèche droite : clip suivant
+                    case 53: self.closeFullScreen(); return true  // échap : quitte le plein écran
+                    default: break
+                    }
+                }
                 if let sel = self.selected, let d = Int(chars), (0...8).contains(d) {
                     if d <= 5 { self.setRating(sel, d == 0 ? self.metaFor(sel).rating : d) } else { self.setColor(sel, d - 5) }
                     return true
@@ -93,6 +106,27 @@ final class AppModel {
         selected = clip; selection.insert(clip.path); focusTick += 1
         (NSApp.mainWindow ?? NSApp.windows.first)?.makeFirstResponder(nil) // la recherche lâche le clavier : les touches vont au lecteur
         Task { let info = await thumbs.load(clip).info; selectedInfo = info; await player.open(clip, info: info) }
+    }
+
+    /// Double-clic sur une carte : sélectionne le clip et ouvre la visionneuse plein écran.
+    func openFullScreen(_ clip: Clip) {
+        select(clip)
+        fullScreen = true
+        FullScreenPlayer.present(model: self)
+    }
+    func closeFullScreen() {
+        fullScreen = false
+        FullScreenPlayer.dismiss(model: self)
+    }
+
+    /// Flèches gauche/droite en plein écran : clip précédent/suivant dans la liste affichée.
+    func previousClip() {
+        guard let sel = selected, let i = clips.firstIndex(where: { $0.path == sel.path }), i > 0 else { return }
+        select(clips[i - 1])
+    }
+    func nextClip() {
+        guard let sel = selected, let i = clips.firstIndex(where: { $0.path == sel.path }), i < clips.count - 1 else { return }
+        select(clips[i + 1])
     }
 
     // MARK: métadonnées
@@ -160,6 +194,10 @@ final class AppModel {
     func reloadVolumes() {
         volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeNameKey],
                                                         options: [.skipHiddenVolumes]) ?? []
+        volumeNodes = volumes.map { v in
+            let name = (try? v.resourceValues(forKeys: [.volumeNameKey]))?.volumeName
+            return FolderTreeNode(url: v, displayName: name)
+        }
     }
 
     func chooseFolder() {
@@ -227,11 +265,11 @@ final class AppModel {
     func refresh() {
         guard let root else { return }
         listTask?.cancel()
-        let q = query, catalog = catalog, path = root.path, rMin = ratingMin, colorF = colorFilter, hMin = heightMin, fpsF = fpsFilter
+        let q = query, catalog = catalog, path = root.path, rMin = ratingMin, colorF = colorFilter, hMin = heightMin, fpsF = fpsFilter, recursive = includeSubfolders
         listTask = Task {
             try? await Task.sleep(for: .milliseconds(120)) // regroupe les frappes
             if Task.isCancelled { return }
-            let result = await catalog.list(root: path, query: q, ratingMin: rMin, color: colorF, minHeight: hMin, fps: fpsF)
+            let result = await catalog.list(root: path, query: q, ratingMin: rMin, color: colorF, minHeight: hMin, fps: fpsF, recursive: recursive)
             if !Task.isCancelled { clips = result }
             if selected == nil, let name = ProcessInfo.processInfo.environment["KYNEDIT_SELECT"], let c = result.first(where: { $0.name.contains(name) }) {
                 select(c) // sélection automatique pour les essais

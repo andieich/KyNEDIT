@@ -18,6 +18,5 @@ struct KyNEDITApp: App {
                 Button(L("legal.menu")) { LegalWindow.show() }
             }
         }
-        Settings { SettingsView() }
     }
 }
