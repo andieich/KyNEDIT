@@ -104,6 +104,9 @@ struct Sidebar: View {
                     .foregroundColor(Socle.subtle).padding(.bottom, 6)
                 ForEach(model.volumeNodes, id: \.url) { node in FolderRow(node: node, model: model) }
             }.padding(12)
+            // Largeur bornée à la colonne : sans ça, un nom de dossier long élargit tout le contenu défilable
+            // au-delà des 200 px du panneau, ce qui permet un glissement latéral accidentel qui tronque chaque ligne.
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Socle.surface)
     }

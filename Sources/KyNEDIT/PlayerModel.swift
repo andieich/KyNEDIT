@@ -22,6 +22,8 @@ final class PlayerModel {
     /// Clip Blackmagic RAW : images décodées une à une par le SDK (AVPlayer ne lit pas ce format).
     var usesBRAW = false
     var brawImage: CGImage?
+    /// Incrémenté à chaque ouverture de clip ou raccourci traité : la visionneuse plein écran s'en sert pour reposter ses commandes visibles.
+    var activityTick = 0
     private var braw: RawDecoder?
     private var brawTask: Task<Void, Never>?
     private var playLoop: Task<Void, Never>?
@@ -48,7 +50,7 @@ final class PlayerModel {
 
     func open(_ clip: Clip, info: MediaInfo?) async {
         player.pause()
-        self.clip = clip; time = 0; rate = 0; markIn = nil; markOut = nil
+        self.clip = clip; time = 0; rate = 0; markIn = nil; markOut = nil; activityTick += 1
         fps = (info?.fps ?? 0) > 0 ? info!.fps : 25
         duration = info?.duration ?? 0
         brawTask?.cancel(); playLoop?.cancel(); braw = nil; brawImage = nil; usesBRAW = false
@@ -162,6 +164,7 @@ final class PlayerModel {
     /// Raccourcis du lecteur. Retourne true si la touche est traitée.
     func handleKey(chars: String, keyCode: UInt16, shift: Bool) -> Bool {
         guard clip != nil else { return false }
+        activityTick += 1
         switch keyCode {
         case 123: step(shift ? -10 : -1); return true
         case 124: step(shift ? 10 : 1); return true

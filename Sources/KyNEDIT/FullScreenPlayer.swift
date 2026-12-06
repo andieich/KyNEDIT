@@ -17,7 +17,7 @@ enum FullScreenPlayer {
             w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true
             w.backgroundColor = .black
             w.contentView = NSHostingView(rootView: FullScreenPlayerView(model: model))
-            let d = WindowCloseDelegate(onClose: { model.fullScreen = false }, onExitedFullScreen: { w.close() })
+            let d = WindowCloseDelegate(onClose: { model.fullScreen = false }, onExitedFullScreen: { w.close(); nudgeMainWindow(excluding: w) })
             w.delegate = d; delegate = d
             window = w
         }
@@ -36,6 +36,19 @@ enum FullScreenPlayer {
             w.close()
         }
     }
+
+    /// Après la transition plein écran (Space switch), la fenêtre principale reste parfois mise en page
+    /// avec son contenu décalé de quelques points sur la gauche (colonne de dossiers tronquée) tant qu'elle
+    /// n'est pas redimensionnée — AppKit ne relance pas son layout tout seul après le changement de Space.
+    /// On force ce recalcul en variant sa largeur d'un point, aller-retour, juste après la fermeture.
+    private static func nudgeMainWindow(excluding fsWindow: NSWindow) {
+        guard let main = NSApp.windows.first(where: { $0 !== fsWindow && $0.isVisible && $0.contentView != nil }) else { return }
+        var f = main.frame
+        f.size.width += 1
+        main.setFrame(f, display: true)
+        f.size.width -= 1
+        main.setFrame(f, display: true)
+    }
 }
 
 private final class WindowCloseDelegate: NSObject, NSWindowDelegate {
@@ -51,23 +64,36 @@ private final class WindowCloseDelegate: NSObject, NSWindowDelegate {
 struct FullScreenPlayerView: View {
     let model: AppModel
     private var p: PlayerModel { model.player }
+    /// Commandes visibles : montrées au moindre mouvement de souris ou raccourci (voir `activityTick`), cachées après
+    /// quelques secondes d'inactivité ou tout de suite si on clique sur l'image — comme le lecteur de QuickTime.
+    @State private var controlsVisible = true
+    @State private var hideTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if p.usesBRAW { if let img = p.brawImage { Image(decorative: img, scale: 1).resizable().aspectRatio(contentMode: .fit) } }
-            else if p.playable { VideoSurface(player: p.player) }
-            else { Text(L(p.clip?.isRaw == true ? "player.raw" : "player.unsupported")).font(.system(size: 13)).foregroundColor(Socle.subtle) }
+            Group {
+                if p.usesBRAW { if let img = p.brawImage { Image(decorative: img, scale: 1).resizable().aspectRatio(contentMode: .fit) } }
+                else if p.playable { VideoSurface(player: p.player) }
+                else { Text(L(p.clip?.isRaw == true ? "player.raw" : "player.unsupported")).font(.system(size: 13)).foregroundColor(Socle.subtle) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture { controlsVisible ? hide() : wake() }
             VStack {
                 Spacer()
-                HStack(spacing: 14) {
-                    Text(p.clip?.name ?? "").font(.system(size: 13, weight: .semibold)).foregroundColor(.white).lineLimit(1)
-                    Spacer()
-                    Text("\(L("player.in")) \(p.markIn.map { PlayerModel.timecode($0, fps: p.fps) } ?? "—")   \(L("player.out")) \(p.markOut.map { PlayerModel.timecode($0, fps: p.fps) } ?? "—")")
-                        .font(.system(size: 11).monospacedDigit()).foregroundColor(.white.opacity(0.7))
-                    Text(p.timecode).font(.system(size: 14, weight: .semibold).monospacedDigit()).foregroundColor(.white)
+                VStack(spacing: 10) {
+                    Timeline(model: p)
+                    HStack(spacing: 14) {
+                        Text(p.clip?.name ?? "").font(.system(size: 13, weight: .semibold)).foregroundColor(.white).lineLimit(1)
+                        Spacer()
+                        Text("\(L("player.in")) \(p.markIn.map { PlayerModel.timecode($0, fps: p.fps) } ?? "—")   \(L("player.out")) \(p.markOut.map { PlayerModel.timecode($0, fps: p.fps) } ?? "—")")
+                            .font(.system(size: 11).monospacedDigit()).foregroundColor(.white.opacity(0.7))
+                        Text(p.timecode).font(.system(size: 14, weight: .semibold).monospacedDigit()).foregroundColor(.white)
+                    }
                 }.padding(.horizontal, 18).padding(.vertical, 12).background(.black.opacity(0.5))
             }
+            .opacity(controlsVisible ? 1 : 0)
             VStack {
                 HStack { Spacer()
                     Text("✕").font(.system(size: 16)).foregroundColor(.white.opacity(0.8))
@@ -75,6 +101,24 @@ struct FullScreenPlayerView: View {
                 }
                 Spacer()
             }
+            .opacity(controlsVisible ? 1 : 0)
         }
+        .animation(.easeInOut(duration: 0.2), value: controlsVisible)
+        .onContinuousHover { phase in if case .active = phase { wake() } }
+        .onAppear { wake() }
+        .onChange(of: p.activityTick) { _, _ in wake() }
+    }
+
+    private func wake() {
+        controlsVisible = true
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            if !Task.isCancelled { controlsVisible = false }
+        }
+    }
+    private func hide() {
+        hideTask?.cancel(); hideTask = nil
+        controlsVisible = false
     }
 }

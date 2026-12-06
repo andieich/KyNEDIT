@@ -120,13 +120,14 @@ final class AppModel {
     }
 
     /// Flèches gauche/droite en plein écran : clip précédent/suivant dans la liste affichée.
+    /// Remplace la sélection (au lieu d'y ajouter) : sinon chaque flèche laisserait un clip de plus coché dans l'explorateur.
     func previousClip() {
         guard let sel = selected, let i = clips.firstIndex(where: { $0.path == sel.path }), i > 0 else { return }
-        select(clips[i - 1])
+        selection = [clips[i - 1].path]; select(clips[i - 1])
     }
     func nextClip() {
         guard let sel = selected, let i = clips.firstIndex(where: { $0.path == sel.path }), i < clips.count - 1 else { return }
-        select(clips[i + 1])
+        selection = [clips[i + 1].path]; select(clips[i + 1])
     }
 
     // MARK: métadonnées
