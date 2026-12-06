@@ -58,8 +58,13 @@ struct ClipCard: View {
                             Text(clip.ext.uppercased()).font(.system(size: 13, weight: .semibold)).foregroundColor(Socle.subtle)
                         }
                     }.clipped()
-                    .overlay(alignment: .bottomLeading) {
-                        if scrub.image != nil { GeometryReader { g in Rectangle().fill(Socle.action).frame(width: g.size.width * scrub.fraction, height: 3).frame(maxHeight: .infinity, alignment: .bottom) } }
+                    // Ligne rouge de survol façon DaVinci : indique où dans le clip la vignette affichée a été prise.
+                    .overlay {
+                        if scrub.image != nil {
+                            GeometryReader { g in
+                                Rectangle().fill(Color.red).frame(width: 2).position(x: g.size.width * scrub.fraction, y: g.size.height / 2)
+                            }
+                        }
                     }
                     .onContinuousHover { phase in
                         switch phase {

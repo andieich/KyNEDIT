@@ -22,8 +22,8 @@ final class AppModel {
     var colorFilter = 0 { didSet { refresh() } }
     var heightMin = 0 { didSet { refresh(); probeMissing() } }
     var fpsFilter = 0.0 { didSet { refresh(); probeMissing() } }
-    /// Inclut les sous-dossiers du dossier ouvert (vue à plat) ; désactivé, seul le dossier courant est listé.
-    var includeSubfolders = true { didSet { refresh() } }
+    /// Inclut les sous-dossiers du dossier ouvert (vue à plat) ; désactivé par défaut, seul le dossier courant est listé.
+    var includeSubfolders = false { didSet { refresh() } }
     /// Vrai pendant que la visionneuse plein écran est ouverte : les flèches gauche/droite changent de clip au lieu d'avancer image par image.
     var fullScreen = false
     private var probeTask: Task<Void, Never>?
@@ -207,8 +207,27 @@ final class AppModel {
         if panel.runModal() == .OK, let url = panel.url { open(url) }
     }
 
+    /// Déploie l'arbre du volet latéral jusqu'au dossier donné (et le sélectionne) : utilisé quand on ouvre un dossier
+    /// via « Ouvrir un dossier », pour que l'explorateur de dossiers reflète tout de suite où on se trouve.
+    func revealInTree(_ url: URL) {
+        let target = url.standardizedFileURL
+        guard let vol = volumeNodes.first(where: { target.path.hasPrefix($0.url.standardizedFileURL.path) }) else { return }
+        vol.expanded = true
+        var current = vol
+        var accumulated = vol.url.standardizedFileURL
+        let remainder = target.path.dropFirst(accumulated.path.count).split(separator: "/").map(String.init)
+        for comp in remainder {
+            current.loadChildrenIfNeeded()
+            accumulated = accumulated.appendingPathComponent(comp)
+            guard let child = current.children?.first(where: { $0.url.standardizedFileURL.path == accumulated.path }) else { break }
+            child.expanded = true
+            current = child
+        }
+    }
+
     func open(_ url: URL) {
         scanTask?.cancel()
+        revealInTree(url)
         root = url; clips = []; scanned = 0; lastRefresh = 0; scanning = true
         scanCounter += 1
         let id = scanCounter, catalog = catalog

@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 enum Tab: CaseIterable { case explorer, atelier, convert, offload, exports, performance
     var key: String { switch self { case .explorer: "tab.explorer"; case .atelier: "tab.atelier"; case .convert: "tab.convert"; case .offload: "tab.offload"; case .exports: "tab.exports"; case .performance: "tab.performance" } }
@@ -6,6 +7,8 @@ enum Tab: CaseIterable { case explorer, atelier, convert, offload, exports, perf
 
 struct ContentView: View {
     @State private var model = AppModel()
+    @State private var sidebarWidth: CGFloat = 220
+    @State private var sidebarDragStart: CGFloat?
     private var tab: Tab { get { model.tab } nonmutating set { model.tab = newValue } }
 
     var body: some View {
@@ -34,8 +37,21 @@ struct ContentView: View {
             else if tab == .offload { OffloadView(m: model.offload) }
             else if tab == .exports { ExportsView(queue: model.exports) }
             else { HStack(spacing: 0) {
-                Sidebar(model: model).frame(width: 200)
+                // .id : force AppKit à reconstruire entièrement la ScrollView (pas seulement la repositionner) quand
+                // l'inspecteur/lecteur apparaît ou disparaît — seul moyen fiable trouvé contre le bug de rognage
+                // (voir commentaire sur Sidebar) ; sans effet de bord car l'état (dossier déployé, etc.) vit dans
+                // les FolderTreeNode du modèle, pas dans la vue.
+                Sidebar(model: model).frame(width: sidebarWidth).id(model.selected == nil)
+                // Poignée de redimensionnement : fait varier la largeur du panneau de dossiers par rapport au reste.
                 Divider().overlay(Socle.border)
+                    .frame(width: 6).contentShape(Rectangle())
+                    .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    .gesture(DragGesture(minimumDistance: 1)
+                        .onChanged { g in
+                            if sidebarDragStart == nil { sidebarDragStart = sidebarWidth }
+                            sidebarWidth = min(max(140, (sidebarDragStart ?? sidebarWidth) + g.translation.width), 480)
+                        }
+                        .onEnded { _ in sidebarDragStart = nil })
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         Group {
@@ -98,14 +114,18 @@ struct EmptyState: View {
 struct Sidebar: View {
     let model: AppModel
     var body: some View {
+        // Bug d'AppKit (pas le nôtre : reproduit même sans ScrollView à deux axes, par exemple en sélectionnant
+        // un clip, ce qui fait apparaître l'inspecteur et le lecteur) : par moments le bord gauche de ce panneau
+        // s'affiche rogné de quelques points, le temps d'un rafraîchissement — intermittent, pas lié de façon stable
+        // à une marge précise (essayé jusqu'à 80 pt sans l'éliminer de façon fiable), donc vraisemblablement un
+        // problème de composition d'image côté AppKit plutôt que notre mise en page. On n'en fait pas plus ici :
+        // se rattraper tout seul semble être le comportement normal (prochain rafraîchissement).
         ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(L("sidebar.volumes").uppercased()).font(.system(size: 10.5)).tracking(0.8)
-                    .foregroundColor(Socle.subtle).padding(.bottom, 6)
+                    .foregroundColor(Socle.subtle).padding(.bottom, 4)
                 ForEach(model.volumeNodes, id: \.url) { node in FolderRow(node: node, model: model) }
             }.padding(12)
-            // Largeur bornée à la colonne : sans ça, un nom de dossier long élargit tout le contenu défilable
-            // au-delà des 200 px du panneau, ce qui permet un glissement latéral accidentel qui tronque chaque ligne.
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Socle.surface)

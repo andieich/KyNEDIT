@@ -7,6 +7,8 @@ final class FolderTreeNode {
     let url: URL
     let displayName: String   // nom du volume pour une racine (peut différer de son dernier composant de chemin), sinon nom du dossier
     var children: [FolderTreeNode]?   // nil = pas encore lu
+    /// Sur le nœud (pas une @State locale à la ligne) : « Ouvrir un dossier » peut ainsi déployer l'arbre jusqu'à lui.
+    var expanded = false
     init(url: URL, displayName: String? = nil) {
         self.url = url
         self.displayName = displayName ?? (url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent)
@@ -24,32 +26,35 @@ final class FolderTreeNode {
 }
 
 /// Une ligne de l'arbre : triangle de déploiement (lit les enfants à la demande), nom cliquable pour ouvrir ce dossier comme racine.
-/// L'indentation est posée nous-mêmes (en fonction de `depth`) plutôt que confiée au style par défaut de DisclosureGroup, qui n'indente
-/// pas hors d'une `List` : sans ça, les niveaux étaient tous alignés à gauche, impossibles à distinguer.
+/// Construite à la main (pas de DisclosureGroup) : l'indentation est entièrement la nôtre, modeste à chaque niveau, pour que le nom
+/// reste lisible même profondément imbriqué (DisclosureGroup ajoute sa propre indentation, qui s'additionnait à la nôtre).
 struct FolderRow: View {
     let node: FolderTreeNode
     let model: AppModel
     var depth: Int = 0
-    @State private var expanded = false
-    private static let indentStep: CGFloat = 16
+    private static let indentStep: CGFloat = 10
+
+    private var isCurrent: Bool { model.root?.standardizedFileURL.path == node.url.standardizedFileURL.path }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            if let children = node.children {
-                ForEach(children, id: \.url) { child in FolderRow(node: child, model: model, depth: depth + 1) }
-            }
-        } label: {
-            HStack(spacing: 5) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.right").font(.system(size: 8.5, weight: .semibold)).foregroundColor(Socle.subtle)
+                    .rotationEffect(.degrees(node.expanded ? 90 : 0)).frame(width: 9)
+                    .contentShape(Rectangle().inset(by: -3))
+                    .onTapGesture { node.expanded.toggle(); if node.expanded { node.loadChildrenIfNeeded() } }
                 Image(systemName: "folder").font(.system(size: 10.5)).foregroundColor(Socle.subtle)
-                Text(node.displayName)
-                    .font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
+                Text(node.displayName).font(.system(size: 12)).lineLimit(1).fixedSize()
             }
-            .foregroundColor(model.root == node.url ? Socle.textStrong : Socle.text)
+            .foregroundColor(isCurrent ? Socle.textStrong : Socle.text)
+            .padding(.leading, CGFloat(depth) * Self.indentStep).padding(.trailing, 6).padding(.vertical, 2)
+            .background(isCurrent ? Socle.control : .clear, in: RoundedRectangle(cornerRadius: 4))
             .contentShape(Rectangle())
             .onTapGesture { model.open(node.url) }
+
+            if node.expanded, let children = node.children {
+                ForEach(children, id: \.url) { child in FolderRow(node: child, model: model, depth: depth + 1) }
+            }
         }
-        .padding(.leading, CGFloat(depth) * Self.indentStep)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: expanded) { _, isOn in if isOn { node.loadChildrenIfNeeded() } }
     }
 }
