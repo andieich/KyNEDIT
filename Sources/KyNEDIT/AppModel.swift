@@ -120,9 +120,22 @@ final class AppModel {
 
     init() { thumbs = ThumbService(catalog: catalog); player = PlayerModel(catalog: catalog); atelier = AtelierModel(catalog: catalog); atelier.app = self; reloadVolumes() }
 
+    private var lastClickPath: String?
+    private var lastClickTime: Date = .distantPast
+
     /// Clic sur une carte : simple = ce clip seul ; Cmd = ajoute ou retire ; Maj = plage depuis le clip précédemment sélectionné.
+    /// Détecte nous-mêmes le double-clic (au lieu d'un TapGesture(count: 2) exclusif avant le simple clic) :
+    /// sinon SwiftUI doit retenir chaque simple clic pendant tout l'intervalle de double-clic pour voir s'il est
+    /// « promu » en double-clic, ce qui rendait la sélection à la souris nettement plus lente qu'au clavier.
     func click(_ clip: Clip) {
         let flags = NSEvent.modifierFlags
+        let now = Date()
+        if flags.intersection([.command, .shift]).isEmpty, clip.path == lastClickPath, now.timeIntervalSince(lastClickTime) < NSEvent.doubleClickInterval {
+            lastClickPath = nil
+            openFullScreen(clip)
+            return
+        }
+        lastClickPath = clip.path; lastClickTime = now
         if flags.contains(.command) {
             if selection.contains(clip.path) { selection.remove(clip.path); if selected?.path == clip.path { selected = clips.first { selection.contains($0.path) } ?? nil; if selected == nil { deselect() } }; return }
             selection.insert(clip.path)

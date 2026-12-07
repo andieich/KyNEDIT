@@ -41,7 +41,7 @@ struct ClipGrid: View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: ClipGridLayout.minWidth, maximum: ClipGridLayout.maxWidth), spacing: ClipGridLayout.spacing)], spacing: ClipGridLayout.spacing) {
                 ForEach(model.clips) { c in ClipCard(clip: c, service: model.thumbs, selected: model.selection.contains(c.path), meta: model.meta[c.path])
-                    .gesture(TapGesture(count: 2).onEnded { model.openFullScreen(c) }.exclusively(before: TapGesture(count: 1).onEnded { model.click(c) }))
+                    .onTapGesture(count: 1) { model.click(c) }
                     .clipMenu(c, model) }
             }.padding(ClipGridLayout.padding)
         }

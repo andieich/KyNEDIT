@@ -270,7 +270,7 @@ struct ClipList: View {
                     .font(.system(size: 12)).listRowInsets(EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 7))
                     .listRowSeparator(.hidden).listRowBackground(model.selection.contains(c.path) ? Socle.control : Color.clear)
                     .contentShape(Rectangle())
-                    .gesture(TapGesture(count: 2).onEnded { model.openFullScreen(c) }.exclusively(before: TapGesture(count: 1).onEnded { model.click(c) }))
+                    .onTapGesture(count: 1) { model.click(c) }
                     .clipMenu(c, model)
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
