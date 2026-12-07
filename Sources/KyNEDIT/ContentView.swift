@@ -220,8 +220,14 @@ private struct SubfoldersToggle: View {
     }
 }
 
+private struct ListContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct ClipList: View {
     let model: AppModel
+    @State private var listContentHeight: CGFloat = 0
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -257,23 +263,38 @@ struct ClipList: View {
             if model.clips.isEmpty && !model.scanning {
                 Text(L("empty.folder")).foregroundColor(Socle.subtle).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(model.clips) { c in
-                    HStack(spacing: 0) {
-                        Text(c.name).lineLimit(1).foregroundColor(Socle.textStrong).frame(maxWidth: .infinity, alignment: .leading)
-                        Text(L("kind.\(c.kind == .video ? "video" : c.kind == .audio ? "audio" : "image")") + " · " + c.ext.uppercased())
-                            .foregroundColor(Socle.muted).frame(width: 90, alignment: .leading)
-                        Text(ByteCountFormatter.string(fromByteCount: c.size, countStyle: .file))
-                            .foregroundColor(Socle.muted).frame(width: 90, alignment: .leading)
-                        Text(Date(timeIntervalSince1970: c.mtime).formatted(date: .abbreviated, time: .shortened))
-                            .foregroundColor(Socle.muted).frame(width: 130, alignment: .leading)
-                    }
-                    .font(.system(size: 12)).listRowInsets(EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 7))
-                    .listRowSeparator(.hidden).listRowBackground(model.selection.contains(c.path) ? Socle.control : Color.clear)
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 1) { model.click(c) }
-                    .clipMenu(c, model)
+                // ScrollView + LazyVStack plutôt qu'un `List` natif (NSTableView) : ce dernier capte tout clic
+                // dans son propre cadre, y compris sous la dernière rangée, et ne laisse jamais passer un clic
+                // vers une vue placée derrière lui - le même geste « espace vide » que ClipGrid y était donc
+                // sans effet. Même technique ici : un calque vide sous le contenu, au moins aussi haut que la
+                // zone visible et que le contenu réel (voir le commentaire équivalent dans ClipGrid).
+                GeometryReader { outer in
+                    ScrollView {
+                        ZStack(alignment: .topLeading) {
+                            Color.clear.frame(maxWidth: .infinity, minHeight: max(outer.size.height, listContentHeight))
+                                .contentShape(Rectangle()).onTapGesture { model.deselectAll() }
+                            LazyVStack(spacing: 0) {
+                                ForEach(model.clips) { c in
+                                    HStack(spacing: 0) {
+                                        Text(c.name).lineLimit(1).foregroundColor(Socle.textStrong).frame(maxWidth: .infinity, alignment: .leading)
+                                        Text(L("kind.\(c.kind == .video ? "video" : c.kind == .audio ? "audio" : "image")") + " · " + c.ext.uppercased())
+                                            .foregroundColor(Socle.muted).frame(width: 90, alignment: .leading)
+                                        Text(ByteCountFormatter.string(fromByteCount: c.size, countStyle: .file))
+                                            .foregroundColor(Socle.muted).frame(width: 90, alignment: .leading)
+                                        Text(Date(timeIntervalSince1970: c.mtime).formatted(date: .abbreviated, time: .shortened))
+                                            .foregroundColor(Socle.muted).frame(width: 130, alignment: .leading)
+                                    }
+                                    .font(.system(size: 12)).padding(EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 7))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(model.selection.contains(c.path) ? Socle.control : Color.clear)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count: 1) { model.click(c) }
+                                    .clipMenu(c, model)
+                                }
+                            }.background(GeometryReader { g in Color.clear.preference(key: ListContentHeightKey.self, value: g.size.height) })
+                        }
+                    }.onPreferenceChange(ListContentHeightKey.self) { listContentHeight = $0 }
                 }
-                .listStyle(.plain).scrollContentBackground(.hidden)
             }
             }
         }

@@ -87,11 +87,16 @@ final class AppModel {
                 }
                 guard let self, self.selected != nil, !flags.contains(.command) else { return false }
                 if (NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first)?.firstResponder is NSText { return false }
+                // Échap : quitte le plein écran s'il est ouvert, sinon vide la sélection (comme le clic sur un
+                // espace vide de la grille) - complément clavier à ce geste, pour grille et liste pareillement.
+                if code == 53 {
+                    if self.fullScreen { self.closeFullScreen() } else { self.deselectAll() }
+                    return true
+                }
                 if self.fullScreen {
                     switch code {
                     case 123, 126: self.previousClip(); return true  // flèche gauche/haut : clip précédent
                     case 124, 125: self.nextClip(); return true       // flèche droite/bas : clip suivant
-                    case 53: self.closeFullScreen(); return true      // échap : quitte le plein écran
                     default: break
                     }
                 } else if self.gridMode {
