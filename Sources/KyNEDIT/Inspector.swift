@@ -143,16 +143,16 @@ struct InspectorPanel: View {
                 }
             }.padding(16)
         }
-        .frame(width: 270).background(Socle.surface)
+        .frame(width: 270).clipped().background(Socle.surface)
         .onAppear { noteText = m.note }
         .onChange(of: clip.path) { noteText = model.metaFor(clip).note; tagText = "" }
     }
 
     private func row(_ k: String, _ v: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(k).font(.system(size: 12)).foregroundColor(Socle.subtle)
-            Spacer(minLength: 8)
-            Text(v).font(.system(size: 12)).foregroundColor(Socle.textStrong).lineLimit(1)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(k).font(.system(size: 12)).foregroundColor(Socle.subtle).fixedSize()
+            Text(v).font(.system(size: 12)).foregroundColor(Socle.textStrong).lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 

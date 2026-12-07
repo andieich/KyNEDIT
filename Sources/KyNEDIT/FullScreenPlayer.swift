@@ -17,7 +17,9 @@ enum FullScreenPlayer {
             w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true
             w.backgroundColor = .black
             w.contentView = NSHostingView(rootView: FullScreenPlayerView(model: model))
-            let d = WindowCloseDelegate(onClose: { model.fullScreen = false }, onExitedFullScreen: { w.close(); nudgeMainWindow(excluding: w) })
+            let d = WindowCloseDelegate(
+                onClose: { model.fullScreen = false; model.layoutToken += 1 },
+                onExitedFullScreen: { w.close(); model.layoutToken += 1; nudgeMainWindow(excluding: w) })
             w.delegate = d; delegate = d
             window = w
         }
@@ -44,9 +46,9 @@ enum FullScreenPlayer {
     private static func nudgeMainWindow(excluding fsWindow: NSWindow) {
         guard let main = NSApp.windows.first(where: { $0 !== fsWindow && $0.isVisible && $0.contentView != nil }) else { return }
         var f = main.frame
-        f.size.width += 1
+        f.size.width += 2
         main.setFrame(f, display: true)
-        f.size.width -= 1
+        f.size.width -= 2
         main.setFrame(f, display: true)
     }
 }
@@ -92,6 +94,7 @@ struct FullScreenPlayerView: View {
             .opacity(controlsVisible ? 1 : 0)
             VStack {
                 HStack { Spacer()
+                    ViewMenu(model: model)
                     ZoomControl(model: model)
                     Text("✕").font(.system(size: 16)).foregroundColor(.white.opacity(0.8))
                         .padding(10).contentShape(Rectangle()).onTapGesture { model.closeFullScreen() }

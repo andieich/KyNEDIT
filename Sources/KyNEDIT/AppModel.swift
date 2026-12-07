@@ -26,6 +26,11 @@ final class AppModel {
     var includeSubfolders = false { didSet { refresh() } }
     /// Vrai pendant que la visionneuse plein écran est ouverte : les flèches gauche/droite changent de clip au lieu d'avancer image par image.
     var fullScreen = false
+    /// Bug d'AppKit qui rogne par moments les bords de la fenêtre (colonne de dossiers, inspecteur) après un
+    /// changement de forme du contenu : seule une reconstruction complète des vues concernées (un changement
+    /// d'identité SwiftUI, via `.id()`) s'est montrée fiable contre lui. Incrémenté à chaque déclencheur connu
+    /// (redimensionnement du panneau, sélection, déploiement d'un dossier) pour forcer cette reconstruction.
+    var layoutToken = 0
     private var probeTask: Task<Void, Never>?
 
     /// Lit en arrière-plan les en-têtes des vidéos du dossier (quelques-unes à la fois) pour que les filtres de résolution et de cadence les voient.
@@ -109,7 +114,10 @@ final class AppModel {
     }
 
     /// Double-clic sur une carte : sélectionne le clip et ouvre la visionneuse plein écran.
+    /// Remplace la sélection (comme les flèches en plein écran, voir plus bas) : sinon un double-clic alors que
+    /// plusieurs cartes étaient déjà sélectionnées (Cmd/Maj-clic précédent) en laissait plusieurs cochées à la fois.
     func openFullScreen(_ clip: Clip) {
+        selection = [clip.path]
         select(clip)
         fullScreen = true
         FullScreenPlayer.present(model: self)

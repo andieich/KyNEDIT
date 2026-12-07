@@ -2,7 +2,9 @@ import SwiftUI
 import AVFoundation
 
 /// Défilement au survol : la position horizontale du pointeur sur la vignette choisit l'image affichée.
-/// Images extraites à la demande (image clé la plus proche, petite taille), mises en cache par tranche de 1/40 de la durée.
+/// Images extraites à la demande (image clé la plus proche, petite taille), mises en cache par tranche d'environ
+/// 0,5 s de la durée (proportionnel, pas un nombre fixe de tranches, pour rester fin sur les clips courts
+/// comme longs), avec un plafond pour ne pas multiplier les décodages sur un clip très long.
 /// Marche aussi pour le RAW caméra (BRAW, R3D) via son propre décodeur, à la place d'AVFoundation qui ne sait pas le lire.
 @MainActor @Observable
 final class HoverScrub {
@@ -13,16 +15,18 @@ final class HoverScrub {
     private var rawDecoder: RawDecoder?
     private var cache: [Int: CGImage] = [:]
     private var task: Task<Void, Never>?
-    private let steps = 40
+
+    private func steps(for duration: Double) -> Int { max(1, min(400, Int(duration / 0.5))) }
 
     func move(clip: Clip, duration: Double, fraction f: Double) {
         guard clip.kind == .video else { return }
         fraction = min(max(f, 0), 1)
-        if clip.isRaw { moveRaw(clip) } else { moveVideo(clip, duration: duration) }
+        if clip.isRaw { moveRaw(clip, duration: duration) } else { moveVideo(clip, duration: duration) }
     }
 
-    private func moveRaw(_ clip: Clip) {
+    private func moveRaw(_ clip: Clip, duration: Double) {
         guard clip.rawDecodable else { return }
+        let steps = steps(for: duration)
         let bucket = min(steps - 1, Int(fraction * Double(steps)))
         if let c = cache[bucket] { image = c; return }
         if rawDecoder == nil { rawDecoder = Raw.open(clip.path) }
@@ -37,6 +41,7 @@ final class HoverScrub {
 
     private func moveVideo(_ clip: Clip, duration: Double) {
         guard duration > 0 else { return }
+        let steps = steps(for: duration)
         let bucket = min(steps - 1, Int(fraction * Double(steps)))
         if let c = cache[bucket] { image = c; return }
         if generator == nil {

@@ -7,7 +7,7 @@ struct KyNEDITApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .frame(minWidth: 1100, minHeight: 640)
+                .frame(minWidth: 1100, maxWidth: .infinity, minHeight: 640, maxHeight: .infinity)
                 .preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)

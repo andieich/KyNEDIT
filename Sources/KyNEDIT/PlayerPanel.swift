@@ -45,23 +45,14 @@ struct PlayerPanel: View {
                 HStack(spacing: 8) {
                     button(L("player.marker")) { p.addMarker() }
                     button(L("player.subclip"), main: true) { p.addSubclip() }
-                    Menu {
-                        LUTMenuContent(nodes: LUTLibrary.tree) { p.applyLUT($0) }
-                        if !LUTLibrary.tree.isEmpty { Divider() }
-                        Button(L("player.lut.choose")) { chooseLUT() }
-                    } label: {
-                        Text(p.lutName.map { $0.count > 12 ? String($0.prefix(12)) + "…" : $0 } ?? L("player.lut"))
-                            .font(.system(size: 12, weight: .semibold)).tracking(0.5).lineLimit(1)
-                            .padding(.horizontal, 14).frame(height: 28)
-                            .background(Socle.control, in: RoundedRectangle(cornerRadius: 5))
-                            .foregroundColor(Socle.text)
-                    }.menuStyle(.borderlessButton)
+                    ViewMenu(model: model)
                     if p.lutName != nil {
+                        Text(p.lutName!.count > 14 ? String(p.lutName!.prefix(14)) + "…" : p.lutName!)
+                            .font(.system(size: 11)).foregroundColor(Socle.subtle).lineLimit(1)
                         Text(p.lutEnabled ? "●" : "○").font(.system(size: 13)).frame(width: 28, height: 28)
                             .foregroundColor(p.lutEnabled ? Socle.accentText : Socle.subtle)
                             .contentShape(Rectangle()).onTapGesture { p.toggleLUT() }
                             .help(p.lutEnabled ? L("player.lut.on") : L("player.lut.off"))
-                        button("✕") { p.applyLUT(nil) }.help(L("player.nolut"))
                     }
                     Spacer(minLength: 4)
                     ForEach(NLE.allCases, id: \.self) { n in button(n.title.uppercased()) { model.sendToNLE(n) }.help(L("exchange.hint")) }
@@ -79,11 +70,6 @@ struct PlayerPanel: View {
             }.padding(16).frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(height: 300).background(Socle.surface)
-    }
-
-    private func chooseLUT() {
-        let panel = NSOpenPanel(); panel.allowedContentTypes = [.init(filenameExtension: "cube")!]; panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url { p.applyLUT(url) }
     }
 
     @ViewBuilder private func list(_ title: String, _ rows: [(Int64, String, () -> Void, () -> Void)]) -> some View {
