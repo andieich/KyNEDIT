@@ -30,6 +30,8 @@ struct ContentView: View {
                 if model.root != nil { button(L("action.open")) { model.chooseFolder() } }
             }
             .padding(.leading, 12).padding(.trailing, 18).frame(height: 52).background(Socle.surface)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { TrafficLights.zoomOrMinimize() }
             Divider().overlay(Socle.border)
             if tab == .performance { PerformanceView() }
             else if tab == .atelier { AtelierView(app: model) }
@@ -338,5 +340,15 @@ struct RenameSheet: View {
         let h = btns[0].frame.height
         let y = bar.isFlipped ? rowHeight / 2 - h / 2 : bar.frame.height - rowHeight / 2 - h / 2
         for (i, b) in btns.enumerated() { b.setFrameOrigin(NSPoint(x: 20 + CGFloat(i) * max(step, 20), y: y)) }
+    }
+    /// Double-clic sur la rangée du haut : même geste que sur une vraie barre de titre, qui lit la préférence
+    /// système (Réglages Système > Bureau et Dock > « Double-cliquer sur la barre de titre d'une fenêtre pour »).
+    static func zoomOrMinimize() {
+        guard let w = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize" {
+        case "Minimize": w.performMiniaturize(nil)
+        case "None": break
+        default: w.zoom(nil)
+        }
     }
 }
