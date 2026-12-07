@@ -35,15 +35,33 @@ enum ClipGridLayout {
     }
 }
 
+private struct GridContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct ClipGrid: View {
     let model: AppModel
+    @State private var contentHeight: CGFloat = 0
     var body: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: ClipGridLayout.minWidth, maximum: ClipGridLayout.maxWidth), spacing: ClipGridLayout.spacing)], spacing: ClipGridLayout.spacing) {
-                ForEach(model.clips) { c in ClipCard(clip: c, service: model.thumbs, selected: model.selection.contains(c.path), meta: model.meta[c.path])
-                    .onTapGesture(count: 1) { model.click(c) }
-                    .clipMenu(c, model) }
-            }.padding(ClipGridLayout.padding)
+        GeometryReader { outer in
+            ScrollView {
+                ZStack(alignment: .topLeading) {
+                    // Clic dans un espace vide de la grille (comme le Finder) : vide la sélection. Toujours au moins
+                    // aussi haute que la zone visible (`outer.size.height`) ET que le contenu réel de la grille
+                    // (`contentHeight`, mesuré ci-dessous) : sinon, une fois la grille plus haute que la zone visible
+                    // (assez de clips pour défiler), cette zone ne couvrait que le haut du contenu et l'espace vide
+                    // sous la dernière rangée partielle, une fois défilé jusque-là, ne réagissait plus au clic.
+                    Color.clear.frame(maxWidth: .infinity, minHeight: max(outer.size.height, contentHeight))
+                        .contentShape(Rectangle()).onTapGesture { model.deselectAll() }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: ClipGridLayout.minWidth, maximum: ClipGridLayout.maxWidth), spacing: ClipGridLayout.spacing)], spacing: ClipGridLayout.spacing) {
+                        ForEach(model.clips) { c in ClipCard(clip: c, service: model.thumbs, selected: model.selection.contains(c.path), meta: model.meta[c.path])
+                            .onTapGesture(count: 1) { model.click(c) }
+                            .clipMenu(c, model) }
+                    }.padding(ClipGridLayout.padding)
+                        .background(GeometryReader { g in Color.clear.preference(key: GridContentHeightKey.self, value: g.size.height) })
+                }
+            }.onPreferenceChange(GridContentHeightKey.self) { contentHeight = $0 }
         }
     }
 }

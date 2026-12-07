@@ -77,6 +77,14 @@ final class AppModel {
                     if (NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first)?.firstResponder is NSText { return false }
                     return self.atelier.handleKey(chars: chars, keyCode: code, flags: flags)
                 }
+                // ⌘A : passe par ce moniteur plutôt qu'un item de menu « Select All », qui ferait doublon avec
+                // celui, standard, que le menu Édition ajoute déjà pour les champs de texte - les deux se
+                // disputeraient alors le même raccourci. Avant la garde ci-dessous : contrairement aux autres
+                // raccourcis de ce moniteur, celui-ci doit marcher même sans sélection préalable.
+                if let self, self.tab == .explorer, flags.contains(.command), chars == "a" {
+                    if (NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first)?.firstResponder is NSText { return false }
+                    self.selectAll(); return true
+                }
                 guard let self, self.selected != nil, !flags.contains(.command) else { return false }
                 if (NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first)?.firstResponder is NSText { return false }
                 if self.fullScreen {
@@ -246,8 +254,18 @@ final class AppModel {
         let c = catalog, path = clip.path
         Task { await c.saveMeta(path: path, rating: m.rating, color: m.color, note: m.note); if tags { await c.setTags(path: path, tags: m.tags) } }
     }
-    func setRating(_ clip: Clip, _ r: Int) { update(clip) { $0.rating = ($0.rating == r ? 0 : r) } }
-    func setColor(_ clip: Clip, _ c: Int) { update(clip) { $0.color = ($0.color == c ? 0 : c) } }
+    /// Note/label depuis l'inspecteur ou les raccourcis 0-8 : s'applique à tous les clips sélectionnés (pas
+    /// seulement celui-ci) quand il fait partie d'une sélection multiple, comme `menuTargets` le fait déjà pour
+    /// le menu contextuel. Le bascule-à-zéro se décide sur ce seul clip (l'« ancre »), puis s'applique pareil
+    /// aux autres : sinon, avec des clips ayant déjà des notes différentes, le résultat serait incohérent.
+    func setRating(_ clip: Clip, _ r: Int) {
+        let newValue = metaFor(clip).rating == r ? 0 : r
+        for target in menuTargets(clip) { update(target) { $0.rating = newValue } }
+    }
+    func setColor(_ clip: Clip, _ c: Int) {
+        let newValue = metaFor(clip).color == c ? 0 : c
+        for target in menuTargets(clip) { update(target) { $0.color = newValue } }
+    }
     func setNote(_ clip: Clip, _ n: String) { update(clip) { $0.note = n } }
     func addTag(_ clip: Clip, _ t: String) {
         let tag = t.trimmingCharacters(in: .whitespaces).lowercased()
@@ -299,6 +317,16 @@ final class AppModel {
     }
 
     func deselect() { selected = nil; player.close() }
+
+    /// Clic sur un espace vide de la grille (comme dans le Finder) : vide toute la sélection, pas seulement le clip actif.
+    func deselectAll() { selection.removeAll(); deselect() }
+
+    /// ⌘A : sélectionne tous les clips actuellement affichés (après filtres), comme dans le Finder.
+    func selectAll() {
+        guard !clips.isEmpty else { return }
+        selection = Set(clips.map { $0.path })
+        if selected == nil { select(clips[0]) }
+    }
 
     func reloadVolumes() {
         volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeNameKey],
