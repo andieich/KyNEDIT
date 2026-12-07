@@ -77,9 +77,18 @@ final class AppModel {
                 if (NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first)?.firstResponder is NSText { return false }
                 if self.fullScreen {
                     switch code {
-                    case 123: self.previousClip(); return true   // flèche gauche : clip précédent
-                    case 124: self.nextClip(); return true        // flèche droite : clip suivant
-                    case 53: self.closeFullScreen(); return true  // échap : quitte le plein écran
+                    case 123, 126: self.previousClip(); return true  // flèche gauche/haut : clip précédent
+                    case 124, 125: self.nextClip(); return true       // flèche droite/bas : clip suivant
+                    case 53: self.closeFullScreen(); return true      // échap : quitte le plein écran
+                    default: break
+                    }
+                } else if !self.gridMode {
+                    // Vue en liste : haut/bas parcourent les clips dans leur ordre d'affichage. Gauche/droite
+                    // restent l'avance image par image (player.handleKey plus bas) comme en vue grille, où
+                    // haut/bas n'ont pas de sens évident dans une disposition à plusieurs colonnes.
+                    switch code {
+                    case 126: self.previousClip(); return true
+                    case 125: self.nextClip(); return true
                     default: break
                     }
                 }
@@ -135,7 +144,8 @@ final class AppModel {
         FullScreenPlayer.present(model: self)
     }
 
-    /// Flèches gauche/droite en plein écran : clip précédent/suivant dans la liste affichée.
+    /// Flèches gauche/droite (+ haut/bas) en plein écran, et haut/bas en vue liste : clip précédent/suivant
+    /// dans la liste affichée.
     /// Remplace la sélection (au lieu d'y ajouter) : sinon chaque flèche laisserait un clip de plus coché dans l'explorateur.
     func previousClip() {
         guard let sel = selected, let i = clips.firstIndex(where: { $0.path == sel.path }), i > 0 else { return }
