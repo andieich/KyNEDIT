@@ -82,6 +82,10 @@ struct ContentView: View {
                                 if model.root == nil { EmptyState(model: model) } else { ClipList(model: model) }
                             }.id(model.selected == nil)
                             .frame(width: clipListWidth).clipped()
+                            // Largeur réelle de la grille (pour que haut/bas en vue grille sautent d'une vraie
+                            // rangée, voir ClipGridLayout.columns) : déjà calculée ci-dessus, juste transmise au modèle.
+                            .onAppear { model.gridWidth = clipListWidth }
+                            .onChange(of: clipListWidth) { _, w in model.gridWidth = w }
                             if let sel = model.selected {
                                 Divider().overlay(Socle.border)
                                 InspectorPanel(model: model, clip: sel)
@@ -221,11 +225,15 @@ struct ClipList: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
+                // Nom du dossier + statut de scan : priorité de mise en page basse et tronqués sur une ligne,
+                // pour que ce soit eux qui cèdent la place quand la fenêtre est étroite - jamais les filtres
+                // (étoiles/labels) à droite, qui doivent toujours rester entièrement visibles.
                 Text(model.root?.lastPathComponent ?? "").font(.system(size: 12, weight: .semibold)).foregroundColor(Socle.textStrong)
+                    .lineLimit(1).truncationMode(.middle).layoutPriority(-1)
                 Text(model.scanning ? L(model.scanned == 1 ? "scan.progress.one" : "scan.progress", model.scanned) : L(model.clips.count == 1 ? "scan.done.one" : "scan.done", model.clips.count))
-                    .foregroundColor(Socle.muted)
-                Spacer()
-                filters
+                    .foregroundColor(Socle.muted).lineLimit(1).fixedSize().layoutPriority(-1)
+                Spacer(minLength: 8)
+                filters.layoutPriority(1)
                 HStack(spacing: 2) {
                     ForEach([true, false], id: \.self) { g in
                         Text(L(g ? "view.grid" : "view.list")).font(.system(size: 12))
@@ -234,7 +242,7 @@ struct ClipList: View {
                             .foregroundColor(model.gridMode == g ? Socle.textStrong : Socle.text)
                             .onTapGesture { model.gridMode = g }
                     }
-                }
+                }.layoutPriority(1)
             }.padding(.horizontal, 16).padding(.vertical, 8)
             Divider().overlay(Color(hex: 0x2E2E2E))
             if model.gridMode {

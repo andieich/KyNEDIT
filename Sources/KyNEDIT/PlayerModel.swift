@@ -214,14 +214,11 @@ final class PlayerModel {
     }
 
     /// Raccourcis du lecteur. Retourne true si la touche est traitée.
-    func handleKey(chars: String, keyCode: UInt16, shift: Bool) -> Bool {
+    /// Avance/recul image par image : exclusivement J/L (plus les flèches gauche/droite, réservées à la
+    /// navigation entre clips - voir AppModel.installKeyMonitor).
+    func handleKey(chars: String, shift: Bool) -> Bool {
         guard clip != nil else { return false }
         activityTick += 1
-        switch keyCode {
-        case 123: step(shift ? -10 : -1); return true
-        case 124: step(shift ? 10 : 1); return true
-        default: break
-        }
         switch chars.lowercased() {
         case " ", "k": togglePlay()
         case "j": step(shift ? -10 : -1)

@@ -52,6 +52,10 @@ final class AppModel {
     }
     var focusTick = 0 // change à chaque sélection : le panneau lecteur reprend alors le clavier (sinon la recherche le garde)
     var gridMode = true
+    /// Largeur réelle de ClipGrid (mise à jour par ContentView) et nombre de colonnes qui en découle, pour que
+    /// haut/bas en vue grille sautent d'une vraie rangée (voir ClipGridLayout.columns).
+    var gridWidth: CGFloat = 0
+    var gridColumns: Int { ClipGridLayout.columns(for: gridWidth) }
     var root: URL?
     var clips: [Clip] = []
     var query = "" { didSet { refresh() } }
@@ -82,13 +86,25 @@ final class AppModel {
                     case 53: self.closeFullScreen(); return true      // échap : quitte le plein écran
                     default: break
                     }
-                } else if !self.gridMode {
-                    // Vue en liste : haut/bas parcourent les clips dans leur ordre d'affichage. Gauche/droite
-                    // restent l'avance image par image (player.handleKey plus bas) comme en vue grille, où
-                    // haut/bas n'ont pas de sens évident dans une disposition à plusieurs colonnes.
+                } else if self.gridMode {
+                    // Vue grille : gauche/droite avancent d'une case dans l'ordre de lecture - comme `clips` est
+                    // déjà dans cet ordre (même ordre que la grille, ligne par ligne), ça saute naturellement à la
+                    // rangée suivante/précédente en bout de ligne, sans calcul de colonne. Haut/bas sautent d'une
+                    // rangée entière (gridColumns cases, voir ClipGridLayout.columns).
+                    switch code {
+                    case 123: self.previousClip(); return true
+                    case 124: self.nextClip(); return true
+                    case 126: self.moveGrid(-self.gridColumns); return true
+                    case 125: self.moveGrid(self.gridColumns); return true
+                    default: break
+                    }
+                } else {
+                    // Vue en liste : haut/bas parcourent les clips dans leur ordre d'affichage ; gauche/droite ne
+                    // font rien (l'avance image par image se fait désormais uniquement via J/L, voir PlayerModel).
                     switch code {
                     case 126: self.previousClip(); return true
                     case 125: self.nextClip(); return true
+                    case 123, 124: return true
                     default: break
                     }
                 }
@@ -96,7 +112,7 @@ final class AppModel {
                     if d <= 5 { self.setRating(sel, d == 0 ? self.metaFor(sel).rating : d) } else { self.setColor(sel, d - 5) }
                     return true
                 }
-                return self.player.handleKey(chars: chars, keyCode: code, shift: flags.contains(.shift))
+                return self.player.handleKey(chars: chars, shift: flags.contains(.shift))
             }
             return handled ? nil : e
         }
@@ -154,6 +170,14 @@ final class AppModel {
     func nextClip() {
         guard let sel = selected, let i = clips.firstIndex(where: { $0.path == sel.path }), i < clips.count - 1 else { return }
         selection = [clips[i + 1].path]; select(clips[i + 1])
+    }
+    /// Haut/bas en vue grille : saute d'une rangée entière (même colonne). Rien ne se passe si la rangée visée
+    /// n'a pas de case à cette colonne (dernière rangée incomplète, ou déjà en haut/bas).
+    func moveGrid(_ delta: Int) {
+        guard let sel = selected, let i = clips.firstIndex(where: { $0.path == sel.path }) else { return }
+        let j = i + delta
+        guard clips.indices.contains(j) else { return }
+        selection = [clips[j].path]; select(clips[j])
     }
 
     /// Cmd+Suppr / menu « Supprimer » : demande confirmation (Entrée valide, comme `confirmReplace` dans
