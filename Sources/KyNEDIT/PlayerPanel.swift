@@ -15,6 +15,12 @@ final class PlayerLayerView: NSView {
         playerLayer.videoGravity = .resizeAspect; layer?.addSublayer(playerLayer)
     }
     required init?(coder: NSCoder) { fatalError() }
+    // `layout()` seul ne suffit pas : AppKit ne le rappelle pas de façon fiable à chaque redimensionnement
+    // de cette vue imbriquée dans SwiftUI (vu : la sous-couche vidéo reste bloquée à sa toute première
+    // taille, carrée, tant qu'aucun nouveau passage de mise en page n'est déclenché — d'où l'image qui
+    // « ne remplit pas » le cadre). `setFrameSize` est en revanche toujours appelé par AppKit quand la
+    // taille réelle de la vue change : on y resynchronise aussi la sous-couche, sans action implicite.
+    override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); CATransaction.begin(); CATransaction.setDisableActions(true); playerLayer.frame = bounds; CATransaction.commit() }
     override func layout() { super.layout(); playerLayer.frame = bounds }
 }
 

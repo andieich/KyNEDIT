@@ -63,7 +63,11 @@ struct ClipSurface: View {
         let preRotateSize = swapped ? CGSize(width: fitSize.height, height: fitSize.width) : fitSize
         ZStack {
             content
-                .aspectRatio(contentMode: .fit)
+                // Pas de .aspectRatio(contentMode: .fit) ici : `preRotateSize` est déjà calculé (via `nativeSize`,
+                // `fittedSize`/le pourcentage de zoom) exactement au bon rapport du clip. En rajouter un sur
+                // `content` — qui n'a pas de taille intrinsèque propre (VideoSurface est une NSViewRepresentable nue) —
+                // le fait retomber sur un rapport 1:1 par défaut : la vidéo se retrouvait comprimée dans un carré,
+                // cerné de bandes noires, au lieu de remplir le cadre déjà correctement proportionné.
                 .frame(width: preRotateSize.width, height: preRotateSize.height)
                 .rotationEffect(.degrees(Double(p.rotation)))
                 .scaleEffect(x: p.flipH ? -1 : 1, y: p.flipV ? -1 : 1)
