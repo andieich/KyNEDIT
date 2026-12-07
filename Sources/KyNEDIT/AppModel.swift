@@ -127,6 +127,14 @@ final class AppModel {
         FullScreenPlayer.dismiss(model: self)
     }
 
+    /// Cmd+F / menu « Ouvrir en plein écran » : le clip déjà sélectionné est déjà chargé dans le lecteur,
+    /// contrairement à `openFullScreen(_:)` (double-clic sur une carte) il n'y a donc rien à resélectionner.
+    func openSelectedFullScreen() {
+        guard selected != nil, !fullScreen else { return }
+        fullScreen = true
+        FullScreenPlayer.present(model: self)
+    }
+
     /// Flèches gauche/droite en plein écran : clip précédent/suivant dans la liste affichée.
     /// Remplace la sélection (au lieu d'y ajouter) : sinon chaque flèche laisserait un clip de plus coché dans l'explorateur.
     func previousClip() {
@@ -136,6 +144,51 @@ final class AppModel {
     func nextClip() {
         guard let sel = selected, let i = clips.firstIndex(where: { $0.path == sel.path }), i < clips.count - 1 else { return }
         selection = [clips[i + 1].path]; select(clips[i + 1])
+    }
+
+    /// Cmd+Suppr / menu « Supprimer » : demande confirmation (Entrée valide, comme `confirmReplace` dans
+    /// AtelierView) puis met les clips sélectionnés à la corbeille — jamais une suppression définitive.
+    var canDelete: Bool { !selection.isEmpty || selected != nil }
+
+    func requestDelete() {
+        let chosen = clips.filter { selection.contains($0.path) }
+        let list = chosen.isEmpty ? (selected.map { [$0] } ?? []) : chosen
+        guard !list.isEmpty else { return }
+        let a = NSAlert()
+        a.alertStyle = .critical
+        a.messageText = list.count == 1 ? L("delete.title.one", list[0].name) : L("delete.title", list.count)
+        a.informativeText = L("delete.body")
+        a.addButton(withTitle: L("delete.ok"))
+        a.addButton(withTitle: L("rename.cancel").capitalized)
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        performDelete(list)
+    }
+
+    private func performDelete(_ list: [Clip]) {
+        var removed: [Clip] = [], failedNames: [String] = []
+        for c in list {
+            do { try FileManager.default.trashItem(at: URL(fileURLWithPath: c.path), resultingItemURL: nil); removed.append(c) }
+            catch { failedNames.append(c.name) }
+        }
+        if !removed.isEmpty {
+            let paths = Set(removed.map { $0.path })
+            clips.removeAll { paths.contains($0.path) }
+            selection.subtract(paths)
+            for p in paths { meta.removeValue(forKey: p) }
+            if let sel = selected, paths.contains(sel.path) {
+                if let next = clips.first(where: { selection.contains($0.path) }) { select(next) } else { deselect() }
+            }
+            let catalog = catalog
+            Task { await catalog.forget(paths: Array(paths)) }
+        }
+        if !failedNames.isEmpty {
+            let a = NSAlert()
+            a.alertStyle = .warning
+            a.messageText = L("delete.error.title")
+            a.informativeText = failedNames.joined(separator: ", ")
+            a.addButton(withTitle: L("delete.error.ok"))
+            a.runModal()
+        }
     }
 
     // MARK: métadonnées

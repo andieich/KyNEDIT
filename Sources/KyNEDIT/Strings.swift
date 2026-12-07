@@ -36,6 +36,10 @@ enum Strings {
         "about.credit": "Réalisé avec Claude Code.",
         "legal.menu": "Contrat de licence et mentions tierces", "legal.tab.eula": "Contrat de licence", "legal.tab.notices": "Mentions tierces", "legal.missing": "Texte introuvable dans l'application.", "legal.about": "Contient les SDK RED et Blackmagic RAW : voir le contrat de licence.", "legal.button": "CONTRAT DE LICENCE ET MENTIONS…",
         "menu.quit": "Quitter kYNEDIT",
+        "menu.delete": "Supprimer", "menu.openFullScreen": "Ouvrir en plein écran",
+        "delete.title.one": "Mettre « %@ » à la corbeille ?", "delete.title": "Mettre %d clips à la corbeille ?",
+        "delete.body": "Le ou les fichiers originaux seront déplacés vers la Corbeille macOS, récupérables depuis celle-ci.",
+        "delete.ok": "Mettre à la corbeille", "delete.error.title": "Suppression impossible", "delete.error.ok": "OK",
     ]
     static let en: [String: String] = [
         "upd.title": "Updates", "upd.auto": "Install updates automatically", "upd.check": "Check for updates", "upd.install": "Install version %@", "upd.version": "Installed version: %@", "upd.checking": "Checking…", "upd.uptodate": "kYNEDIT is up to date (version %@).", "upd.available": "Version %@ is available.", "upd.downloading": "Downloading and installing… the app will restart.", "upd.failed": "Update failed: %@", "upd.busy": "An export is running: the installation will wait until it ends.", "upd.err.none": "No published release.", "upd.err.download": "Download failed.", "upd.err.signature": "Invalid update signature.", "upd.err.version": "The update is not newer than the installed version.", "settings.menu": "Settings…",
@@ -69,6 +73,10 @@ enum Strings {
         "about.credit": "Built with Claude Code.",
         "legal.menu": "License agreement and third-party notices", "legal.tab.eula": "License agreement", "legal.tab.notices": "Third-party notices", "legal.missing": "Text not found in the application.", "legal.about": "Includes the RED and Blackmagic RAW SDKs: see the license agreement.", "legal.button": "LICENSE AND NOTICES…",
         "menu.quit": "Quit kYNEDIT",
+        "menu.delete": "Delete", "menu.openFullScreen": "Open in Full Screen",
+        "delete.title.one": "Move “%@” to the Trash?", "delete.title": "Move %d clips to the Trash?",
+        "delete.body": "The original file(s) will be moved to the macOS Trash, and can be recovered from there.",
+        "delete.ok": "Move to Trash", "delete.error.title": "Couldn't delete", "delete.error.ok": "OK",
     ]
     static let es: [String: String] = [
         "upd.title": "Actualizaciones", "upd.auto": "Instalar las actualizaciones automáticamente", "upd.check": "Buscar actualizaciones", "upd.install": "Instalar la versión %@", "upd.version": "Versión instalada: %@", "upd.checking": "Buscando…", "upd.uptodate": "kYNEDIT está actualizado (versión %@).", "upd.available": "La versión %@ está disponible.", "upd.downloading": "Descargando e instalando… la aplicación se reiniciará.", "upd.failed": "Error de actualización: %@", "upd.busy": "Hay una exportación en curso: la instalación esperará a que termine.", "upd.err.none": "Ninguna versión publicada.", "upd.err.download": "Descarga imposible.", "upd.err.signature": "Firma de la actualización no válida.", "upd.err.version": "La actualización no es más reciente que la versión instalada.", "settings.menu": "Ajustes…",
@@ -102,6 +110,10 @@ enum Strings {
         "about.credit": "Creado con Claude Code.",
         "legal.menu": "Contrato de licencia y avisos de terceros", "legal.tab.eula": "Contrato de licencia", "legal.tab.notices": "Avisos de terceros", "legal.missing": "Texto no encontrado en la aplicación.", "legal.about": "Incluye los SDK de RED y Blackmagic RAW: consulta el contrato de licencia.", "legal.button": "LICENCIA Y AVISOS…",
         "menu.quit": "Salir de kYNEDIT",
+        "menu.delete": "Eliminar", "menu.openFullScreen": "Abrir a pantalla completa",
+        "delete.title.one": "¿Mover «%@» a la papelera?", "delete.title": "¿Mover %d clips a la papelera?",
+        "delete.body": "El archivo o los archivos originales se moverán a la papelera de macOS, de donde se pueden recuperar.",
+        "delete.ok": "Mover a la papelera", "delete.error.title": "No se pudo eliminar", "delete.error.ok": "OK",
     ]
     static let it: [String: String] = [
         "upd.title": "Aggiornamenti", "upd.auto": "Installa automaticamente gli aggiornamenti", "upd.check": "Cerca aggiornamenti", "upd.install": "Installa la versione %@", "upd.version": "Versione installata: %@", "upd.checking": "Ricerca in corso…", "upd.uptodate": "kYNEDIT è aggiornato (versione %@).", "upd.available": "La versione %@ è disponibile.", "upd.downloading": "Download e installazione… l'app si riavvierà.", "upd.failed": "Aggiornamento non riuscito: %@", "upd.busy": "Un'esportazione è in corso: l'installazione attenderà la fine.", "upd.err.none": "Nessuna versione pubblicata.", "upd.err.download": "Download impossibile.", "upd.err.signature": "Firma dell'aggiornamento non valida.", "upd.err.version": "L'aggiornamento non è più recente della versione installata.", "settings.menu": "Impostazioni…",
@@ -135,5 +147,9 @@ enum Strings {
         "about.credit": "Realizzato con Claude Code.",
         "legal.menu": "Contratto di licenza e avvisi di terzi", "legal.tab.eula": "Contratto di licenza", "legal.tab.notices": "Avvisi di terzi", "legal.missing": "Testo non trovato nell'applicazione.", "legal.about": "Include gli SDK di RED e Blackmagic RAW: vedi il contratto di licenza.", "legal.button": "LICENZA E AVVISI…",
         "menu.quit": "Esci da kYNEDIT",
+        "menu.delete": "Elimina", "menu.openFullScreen": "Apri a schermo intero",
+        "delete.title.one": "Spostare «%@» nel Cestino?", "delete.title": "Spostare %d clip nel Cestino?",
+        "delete.body": "Il file o i file originali saranno spostati nel Cestino di macOS, da cui possono essere recuperati.",
+        "delete.ok": "Sposta nel Cestino", "delete.error.title": "Impossibile eliminare", "delete.error.ok": "OK",
     ]
 }

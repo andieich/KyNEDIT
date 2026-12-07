@@ -300,4 +300,20 @@ actor Catalog {
             sqlite3_step(st); sqlite3_finalize(st)
         }
     }
+
+    /// Oublie des fichiers mis à la corbeille : retire leur entrée `files` et toutes leurs métadonnées
+    /// (notes, mots-clés, marqueurs, sous-clips, en-têtes). Un prochain parcours du dossier les aurait de
+    /// toute façon retirés, mais ceci le fait sans attendre, pour ne pas laisser d'entrées orphelines.
+    func forget(paths: [String]) {
+        guard !paths.isEmpty else { return }
+        sqlite3_exec(db, "BEGIN", nil, nil, nil)
+        for t in ["files", "meta", "tags", "markers", "subclips", "probe"] {
+            var st: OpaquePointer?
+            sqlite3_prepare_v2(db, "DELETE FROM \(t) WHERE path=?", -1, &st, nil)
+            for p in paths { sqlite3_reset(st); sqlite3_bind_text(st, 1, p, -1, transient); sqlite3_step(st) }
+            sqlite3_finalize(st)
+        }
+        sqlite3_exec(db, "COMMIT", nil, nil, nil)
+        sqlite3_exec(db, "INSERT INTO files_fts(files_fts) VALUES('rebuild')", nil, nil, nil)
+    }
 }

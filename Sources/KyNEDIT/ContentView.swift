@@ -6,7 +6,7 @@ enum Tab: CaseIterable { case explorer, atelier, convert, offload, exports, perf
 }
 
 struct ContentView: View {
-    @State private var model = AppModel()
+    @Bindable var model: AppModel
     @State private var sidebarWidth: CGFloat = 220
     @State private var sidebarDragStart: CGFloat?
     private var tab: Tab { get { model.tab } nonmutating set { model.tab = newValue } }
