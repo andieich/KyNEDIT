@@ -233,6 +233,17 @@ actor Catalog {
         sqlite3_step(st); sqlite3_finalize(st)
     }
 
+    /// Mots-clés distincts utilisés sous `root`, pour peupler le menu de filtre par mot-clé.
+    func allTags(root: String) -> [String] {
+        var out: [String] = []
+        var st: OpaquePointer?
+        sqlite3_prepare_v2(db, "SELECT DISTINCT tag FROM tags WHERE path LIKE ? ESCAPE '\\' ORDER BY tag COLLATE NOCASE", -1, &st, nil)
+        sqlite3_bind_text(st, 1, Catalog.likePattern(root), -1, transient)
+        while sqlite3_step(st) == SQLITE_ROW { out.append(String(cString: sqlite3_column_text(st, 0))) }
+        sqlite3_finalize(st)
+        return out
+    }
+
     func setTags(path: String, tags: [String]) {
         sqlite3_exec(db, "BEGIN", nil, nil, nil)
         var st: OpaquePointer?
@@ -245,7 +256,7 @@ actor Catalog {
     }
 
     /// Fichiers sous un dossier (récursif), filtrés par recherche plein texte (préfixes) si `query` n'est pas vide.
-    func list(root: String, query: String, ratingMin: Int = 0, color: Int = 0, minHeight: Int = 0, fps: Double = 0, recursive: Bool = true, limit: Int = 50_000) -> [Clip] {
+    func list(root: String, query: String, ratingMin: Int = 0, color: Int = 0, minHeight: Int = 0, fps: Double = 0, tag: String = "", recursive: Bool = true, limit: Int = 50_000) -> [Clip] {
         enum Bind { case text(String), int(Int) }
         var conds = [recursive ? "(f.folder=? OR f.folder LIKE ? ESCAPE '\\')" : "f.folder=?"]
         var binds: [Bind] = recursive ? [.text(root), .text(Catalog.likePattern(root))] : [.text(root)]
@@ -260,6 +271,7 @@ actor Catalog {
         if color > 0 { conds.append("f.path IN (SELECT path FROM meta WHERE color=?)"); binds.append(.int(color)) }
         if minHeight > 0 { conds.append("f.path IN (SELECT path FROM probe WHERE height>=?)"); binds.append(.int(minHeight)) }
         if fps > 0 { conds.append("f.path IN (SELECT path FROM probe WHERE fps BETWEEN \(fps - 0.05) AND \(fps + 0.05))") }
+        if !tag.isEmpty { conds.append("f.path IN (SELECT path FROM tags WHERE tag=?)"); binds.append(.text(tag)) }
         let sql = "SELECT f.path,f.name,f.ext,f.size,f.mtime,f.kind FROM files f WHERE " + conds.joined(separator: " AND ") + " ORDER BY f.name COLLATE NOCASE LIMIT ?"
         binds.append(.int(limit))
         var st: OpaquePointer?

@@ -228,27 +228,35 @@ private struct ListContentHeightKey: PreferenceKey {
 struct ClipList: View {
     let model: AppModel
     @State private var listContentHeight: CGFloat = 0
+    /// Largeur de la colonne au début du glissement en cours, par colonne (vide hors glissement) : la base sur
+    /// laquelle ajouter `translation.width`, pour ne pas accumuler l'écart à chaque rafraîchissement de la vue.
+    @State private var dragStartWidths: [ListColumn: CGFloat] = [:]
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                // Nom du dossier + statut de scan : priorité de mise en page basse et tronqués sur une ligne,
-                // pour que ce soit eux qui cèdent la place quand la fenêtre est étroite - jamais les filtres
-                // (étoiles/labels) à droite, qui doivent toujours rester entièrement visibles.
-                Text(model.root?.lastPathComponent ?? "").font(.system(size: 12, weight: .semibold)).foregroundColor(Socle.textStrong)
-                    .lineLimit(1).truncationMode(.middle).layoutPriority(-1)
-                Text(model.scanning ? L(model.scanned == 1 ? "scan.progress.one" : "scan.progress", model.scanned) : L(model.clips.count == 1 ? "scan.done.one" : "scan.done", model.clips.count))
-                    .foregroundColor(Socle.muted).lineLimit(1).fixedSize().layoutPriority(-1)
-                Spacer(minLength: 8)
-                filters.layoutPriority(1)
-                HStack(spacing: 2) {
-                    ForEach([true, false], id: \.self) { g in
-                        Text(L(g ? "view.grid" : "view.list")).font(.system(size: 12))
-                            .padding(.horizontal, 9).padding(.vertical, 3)
-                            .background(model.gridMode == g ? Color(hex: 0x404040) : Socle.control, in: RoundedRectangle(cornerRadius: 4))
-                            .foregroundColor(model.gridMode == g ? Socle.textStrong : Socle.text)
-                            .onTapGesture { model.gridMode = g }
-                    }
-                }.layoutPriority(1)
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack {
+                    // Nom du dossier + statut de scan : priorité de mise en page basse et tronqués sur une ligne,
+                    // pour que ce soit eux qui cèdent la place quand la fenêtre est étroite - jamais les filtres
+                    // (étoiles/labels) à droite, qui doivent toujours rester entièrement visibles.
+                    Text(model.root?.lastPathComponent ?? "").font(.system(size: 12, weight: .semibold)).foregroundColor(Socle.textStrong)
+                        .lineLimit(1).truncationMode(.middle).layoutPriority(-1)
+                    Text(model.scanning ? L(model.scanned == 1 ? "scan.progress.one" : "scan.progress", model.scanned) : L(model.clips.count == 1 ? "scan.done.one" : "scan.done", model.clips.count))
+                        .foregroundColor(Socle.muted).lineLimit(1).fixedSize().layoutPriority(-1)
+                    Spacer(minLength: 8)
+                    filters.layoutPriority(1)
+                    HStack(spacing: 2) {
+                        ForEach([true, false], id: \.self) { g in
+                            Text(L(g ? "view.grid" : "view.list")).font(.system(size: 12))
+                                .padding(.horizontal, 9).padding(.vertical, 3)
+                                .background(model.gridMode == g ? Color(hex: 0x404040) : Socle.control, in: RoundedRectangle(cornerRadius: 4))
+                                .foregroundColor(model.gridMode == g ? Socle.textStrong : Socle.text)
+                                .onTapGesture { model.gridMode = g }
+                        }
+                    }.layoutPriority(1)
+                }
+                // Puces des filtres actifs (hors recherche libre), avec réinitialisation en un geste : visibles
+                // seulement si au moins un filtre est actif, pour ne pas alourdir l'en-tête sinon.
+                if model.filtersActive { activeFilterChips }
             }.padding(.horizontal, 16).padding(.vertical, 8)
             Divider().overlay(Color(hex: 0x2E2E2E))
             if model.gridMode {
@@ -256,9 +264,22 @@ struct ClipList: View {
                     Text(L("empty.folder")).foregroundColor(Socle.subtle).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else { ClipGrid(model: model) }
             } else {
-            HStack(spacing: 0) {
-                col(L("list.name"), nil); col(L("list.type"), 90); col(L("list.size"), 90); col(L("list.date"), 130)
-            }.padding(.horizontal, 16).padding(.vertical, 5)
+            // Le bouton Colonnes est posé en survol (ZStack), pas dans le flux du HStack : mis dans le flux
+            // (après un Spacer), il grignote la largeur flexible de la colonne Nom - qui n'a alors plus la même
+            // largeur que dans les lignes, puisque celles-ci n'ont pas ce bouton. D'où le dérapage de toutes
+            // les colonnes fixes (TYPE, TAILLE, ...) entre l'en-tête et les lignes. En survol, le HStack ci-
+            // dessous a exactement la même largeur disponible qu'une ligne, donc la colonne Nom s'y cale pareil.
+            ZStack(alignment: .trailing) {
+                HStack(spacing: 0) {
+                    listHeaderCell(.name)
+                    ForEach(ListColumn.allCases.filter { $0 != .name && model.visibleColumns.contains($0) }) { c in listHeaderCell(c) }
+                }
+                columnsMenu
+            }
+            // Mêmes marges que chaque ligne (EdgeInsets leading 4/trailing 7 plus bas) : sinon, la colonne
+            // Nom - de largeur flexible dans l'en-tête comme dans les lignes - n'obtient pas le même espace
+            // disponible dans les deux cas, et les colonnes fixes qui la suivent dérivent par rapport à l'en-tête.
+            .padding(EdgeInsets(top: 5, leading: 4, bottom: 5, trailing: 7))
             Divider().overlay(Color(hex: 0x2E2E2E))
             if model.clips.isEmpty && !model.scanning {
                 Text(L("empty.folder")).foregroundColor(Socle.subtle).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -276,13 +297,8 @@ struct ClipList: View {
                             LazyVStack(spacing: 0) {
                                 ForEach(model.clips) { c in
                                     HStack(spacing: 0) {
-                                        Text(c.name).lineLimit(1).foregroundColor(Socle.textStrong).frame(maxWidth: .infinity, alignment: .leading)
-                                        Text(L("kind.\(c.kind == .video ? "video" : c.kind == .audio ? "audio" : "image")") + " · " + c.ext.uppercased())
-                                            .foregroundColor(Socle.muted).frame(width: 90, alignment: .leading)
-                                        Text(ByteCountFormatter.string(fromByteCount: c.size, countStyle: .file))
-                                            .foregroundColor(Socle.muted).frame(width: 90, alignment: .leading)
-                                        Text(Date(timeIntervalSince1970: c.mtime).formatted(date: .abbreviated, time: .shortened))
-                                            .foregroundColor(Socle.muted).frame(width: 130, alignment: .leading)
+                                        listRowCell(.name, c)
+                                        ForEach(ListColumn.allCases.filter { $0 != .name && model.visibleColumns.contains($0) }) { col in listRowCell(col, c) }
                                     }
                                     .font(.system(size: 12)).padding(EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 7))
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -315,6 +331,11 @@ struct ClipList: View {
                 ForEach([23.976, 24, 25, 29.97, 30, 50, 59.94, 60], id: \.self) { f in Button(fpsText(f)) { model.fpsFilter = f } }
             } label: { filterLabel(model.fpsFilter == 0 ? L("filter.fps") : fpsText(model.fpsFilter), active: model.fpsFilter > 0) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            Menu {
+                Button(L("filter.tag.all")) { model.tagFilter = "" }
+                ForEach(model.availableTags, id: \.self) { t in Button(t) { model.tagFilter = t } }
+            } label: { filterLabel(model.tagFilter.isEmpty ? L("filter.tag") : model.tagFilter, active: !model.tagFilter.isEmpty) }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             StarRating(value: model.ratingMin, size: 13) { model.ratingMin = model.ratingMin == $0 ? 0 : $0 }
             ForEach(1...3, id: \.self) { c in
                 Circle().fill(labelColors[c]).frame(width: 10, height: 10)
@@ -324,9 +345,91 @@ struct ClipList: View {
         }.padding(.trailing, 8)
     }
 
-    @ViewBuilder func col(_ t: String, _ w: CGFloat?) -> some View {
-        Text(t.uppercased()).font(.system(size: 10.5)).tracking(0.6).foregroundColor(Socle.subtle)
+    /// Une puce par filtre actif (hors recherche libre), avec un bouton de réinitialisation globale à la fin.
+    private var activeFilterChips: some View {
+        HStack(spacing: 6) {
+            if model.heightMin > 0 { chip("≥ \(model.heightMin)p") { model.heightMin = 0 } }
+            if model.fpsFilter > 0 { chip(fpsText(model.fpsFilter)) { model.fpsFilter = 0 } }
+            if !model.tagFilter.isEmpty { chip(model.tagFilter) { model.tagFilter = "" } }
+            if model.ratingMin > 0 { chip(String(repeating: "★", count: model.ratingMin)) { model.ratingMin = 0 } }
+            if model.colorFilter > 0 { chip(L("label.\(model.colorFilter)")) { model.colorFilter = 0 } }
+            Button(L("filter.reset")) { model.resetFilters() }.buttonStyle(.plain).font(.system(size: 11)).foregroundColor(Socle.accentText)
+        }
+    }
+    private func chip(_ text: String, _ clear: @escaping () -> Void) -> some View {
+        HStack(spacing: 4) { Text(text).lineLimit(1); Text("✕").foregroundColor(Socle.subtle) }
+            .font(.system(size: 11)).foregroundColor(Socle.textStrong).padding(.horizontal, 7).frame(height: 20)
+            .background(Socle.control, in: RoundedRectangle(cornerRadius: 4)).contentShape(Rectangle()).onTapGesture(perform: clear)
+    }
+
+    /// Menu « Colonnes » (vue liste uniquement) : case à cocher par colonne optionnelle ; `name` est toujours affichée.
+    private var columnsMenu: some View {
+        Menu {
+            ForEach(ListColumn.allCases.filter { $0 != .name }) { c in
+                Toggle(L(c.titleKey), isOn: Binding(
+                    get: { model.visibleColumns.contains(c) },
+                    set: { on in if on { model.visibleColumns.insert(c) } else { model.visibleColumns.remove(c) } }))
+            }
+        } label: { filterLabel(L("list.columns"), active: false) }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+    }
+
+    /// En-tête de colonne cliquable : trie sur cette colonne, ou inverse l'ordre si elle est déjà active. Le
+    /// bord droit porte une poignée de redimensionnement (sauf pour `name`, de largeur toujours flexible).
+    @ViewBuilder private func listHeaderCell(_ c: ListColumn) -> some View {
+        let w = model.width(for: c)
+        ZStack(alignment: .trailing) {
+            HStack(spacing: 3) {
+                Text(L(c.titleKey).uppercased()).font(.system(size: 10.5)).tracking(0.6).lineLimit(1)
+                if model.sortColumn == c { Text(model.sortAscending ? "▲" : "▼").font(.system(size: 7)) }
+            }
+            .foregroundColor(model.sortColumn == c ? Socle.accentText : Socle.subtle)
             .frame(maxWidth: w == nil ? .infinity : w, alignment: .leading).frame(width: w)
+            .contentShape(Rectangle())
+            .onTapGesture { if model.sortColumn == c { model.sortAscending.toggle() } else { model.sortColumn = c; model.sortAscending = true } }
+            if c != .name { resizeHandle(c) }
+        }
+    }
+
+    /// Poignée invisible de 7 pt sur le bord droit d'une colonne : son glissement en ajuste la largeur. Posée
+    /// au-dessus du texte de l'en-tête (ZStack), elle intercepte le geste avant le clic de tri en dessous.
+    private func resizeHandle(_ c: ListColumn) -> some View {
+        Rectangle().fill(Color.clear).frame(width: 7).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 1)
+                .onChanged { v in
+                    let base = dragStartWidths[c] ?? (model.width(for: c) ?? 90)
+                    if dragStartWidths[c] == nil { dragStartWidths[c] = base }
+                    model.setWidth(c, base + v.translation.width)
+                }
+                .onEnded { _ in dragStartWidths[c] = nil })
+    }
+
+    /// Contenu d'une cellule de ligne ; note/étiquette/mots-clés viennent de `model.meta`, comme dans ClipGrid.
+    /// `lineLimit(1)` partout : une colonne redimensionnée trop étroite tronque le texte plutôt que de le
+    /// passer sur plusieurs lignes (c'est ce qui faisait passer les 5 étoiles de la note sur deux lignes).
+    @ViewBuilder private func listRowCell(_ c: ListColumn, _ clip: Clip) -> some View {
+        let m = model.meta[clip.path]
+        switch c {
+        case .name:
+            Text(clip.name).lineLimit(1).foregroundColor(Socle.textStrong).frame(maxWidth: .infinity, alignment: .leading)
+        case .kind:
+            Text(L("kind.\(clip.kind == .video ? "video" : clip.kind == .audio ? "audio" : "image")") + " · " + clip.ext.uppercased())
+                .lineLimit(1).foregroundColor(Socle.muted).frame(width: model.width(for: c), alignment: .leading)
+        case .size:
+            Text(ByteCountFormatter.string(fromByteCount: clip.size, countStyle: .file))
+                .lineLimit(1).foregroundColor(Socle.muted).frame(width: model.width(for: c), alignment: .leading)
+        case .date:
+            Text(Date(timeIntervalSince1970: clip.mtime).formatted(date: .abbreviated, time: .shortened))
+                .lineLimit(1).foregroundColor(Socle.muted).frame(width: model.width(for: c), alignment: .leading)
+        case .rating:
+            Text((m?.rating ?? 0) > 0 ? String(repeating: "★", count: m?.rating ?? 0) : "–")
+                .lineLimit(1).foregroundColor(Socle.action).frame(width: model.width(for: c), alignment: .leading)
+        case .label:
+            HStack(spacing: 0) { if let m, m.color > 0 { Circle().fill(labelColors[m.color]).frame(width: 9, height: 9) } }
+                .frame(width: model.width(for: c), alignment: .leading)
+        case .tags:
+            Text((m?.tags ?? []).joined(separator: ", ")).lineLimit(1).foregroundColor(Socle.muted).frame(width: model.width(for: c), alignment: .leading)
+        }
     }
 }
 

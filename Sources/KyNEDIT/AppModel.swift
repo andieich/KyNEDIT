@@ -2,6 +2,14 @@ import AVFoundation
 import SwiftUI
 import AppKit
 
+/// Colonnes de la vue liste. `name` est toujours affichée (pas dans le menu de choix) ; les autres se
+/// montrent/cachent et servent aussi de clé de tri, pour la grille comme pour la liste (`AppModel.sorted`).
+enum ListColumn: String, CaseIterable, Identifiable {
+    case name, kind, size, date, rating, label, tags
+    var id: String { rawValue }
+    var titleKey: String { switch self { case .name: "list.name"; case .kind: "list.type"; case .size: "list.size"; case .date: "list.date"; case .rating: "list.rating"; case .label: "list.label"; case .tags: "list.tags" } }
+}
+
 @MainActor @Observable
 final class AppModel {
     let catalog = Catalog()
@@ -22,8 +30,65 @@ final class AppModel {
     var colorFilter = 0 { didSet { refresh() } }
     var heightMin = 0 { didSet { refresh(); probeMissing() } }
     var fpsFilter = 0.0 { didSet { refresh(); probeMissing() } }
+    var tagFilter = "" { didSet { refresh() } }
+    /// Mots-clés connus sous le dossier ouvert, pour peupler le menu de filtre par mot-clé (recalculés à chaque `refresh()`).
+    var availableTags: [String] = []
     /// Inclut les sous-dossiers du dossier ouvert (vue à plat) ; désactivé par défaut, seul le dossier courant est listé.
     var includeSubfolders = false { didSet { refresh() } }
+    /// Vrai si au moins un filtre (hors recherche libre) est actif : affiche les puces et le bouton de réinitialisation.
+    var filtersActive: Bool { ratingMin > 0 || colorFilter > 0 || heightMin > 0 || fpsFilter > 0 || !tagFilter.isEmpty }
+    /// Remet à zéro les filtres de résolution/cadence/note/étiquette/mot-clé en un geste. La recherche libre
+    /// (barre du haut) n'en fait pas partie : elle n'est pas affichée parmi les puces de filtre.
+    func resetFilters() { ratingMin = 0; colorFilter = 0; heightMin = 0; fpsFilter = 0; tagFilter = "" }
+    /// Colonnes visibles de la vue liste (persistées) ; `name` n'y figure jamais, elle est toujours affichée.
+    var visibleColumns: Set<ListColumn> = AppModel.loadVisibleColumns() { didSet { UserDefaults.standard.set(visibleColumns.map { $0.rawValue }, forKey: "visibleColumns") } }
+    private static func loadVisibleColumns() -> Set<ListColumn> {
+        guard let raw = UserDefaults.standard.array(forKey: "visibleColumns") as? [String] else { return [.kind, .size, .date] }
+        return Set(raw.compactMap(ListColumn.init(rawValue:)))
+    }
+    /// Largeurs de colonnes de la vue liste, réglables à la souris (persistées) ; `name` n'y figure jamais,
+    /// elle occupe toujours l'espace restant. La largeur par défaut de `rating` (110) est volontairement
+    /// généreuse : à 100 ou moins, les 5 étoiles passaient sur deux lignes dans la cellule.
+    var columnWidths: [ListColumn: CGFloat] = AppModel.loadColumnWidths() { didSet { AppModel.saveColumnWidths(columnWidths) } }
+    private static func defaultColumnWidth(_ c: ListColumn) -> CGFloat {
+        switch c { case .name: 0; case .kind: 90; case .size: 90; case .date: 130; case .rating: 110; case .label: 60; case .tags: 160 }
+    }
+    func width(for c: ListColumn) -> CGFloat? { c == .name ? nil : (columnWidths[c] ?? AppModel.defaultColumnWidth(c)) }
+    func setWidth(_ c: ListColumn, _ w: CGFloat) { columnWidths[c] = max(40, w) }
+    private static func loadColumnWidths() -> [ListColumn: CGFloat] {
+        guard let raw = UserDefaults.standard.dictionary(forKey: "columnWidths") as? [String: Double] else { return [:] }
+        var out: [ListColumn: CGFloat] = [:]
+        for (k, v) in raw { if let col = ListColumn(rawValue: k) { out[col] = CGFloat(v) } }
+        return out
+    }
+    private static func saveColumnWidths(_ widths: [ListColumn: CGFloat]) {
+        var raw: [String: Double] = [:]
+        for (k, v) in widths { raw[k.rawValue] = Double(v) }
+        UserDefaults.standard.set(raw, forKey: "columnWidths")
+    }
+    /// Colonne de tri courante (persistée) ; change l'ordre de `clips`, grille et liste pareillement, sans
+    /// nouvelle requête SQL puisqu'il ne s'agit que de réordonner ce qui est déjà chargé.
+    var sortColumn: ListColumn = ListColumn(rawValue: UserDefaults.standard.string(forKey: "sortColumn") ?? "") ?? .name {
+        didSet { clips = sorted(clips); UserDefaults.standard.set(sortColumn.rawValue, forKey: "sortColumn") }
+    }
+    var sortAscending = (UserDefaults.standard.object(forKey: "sortAscending") as? Bool) ?? true {
+        didSet { clips = sorted(clips); UserDefaults.standard.set(sortAscending, forKey: "sortAscending") }
+    }
+    /// Trie une liste de clips selon `sortColumn`/`sortAscending` ; note, étiquette et mots-clés viennent de `meta`
+    /// (pas de `Clip` lui-même), comme déjà lu ailleurs via `metaFor`.
+    func sorted(_ list: [Clip]) -> [Clip] {
+        let asc = sortAscending
+        func cmp<T: Comparable>(_ a: T, _ b: T) -> Bool { asc ? a < b : a > b }
+        switch sortColumn {
+        case .name: return list.sorted { cmp($0.name.lowercased(), $1.name.lowercased()) }
+        case .kind: return list.sorted { cmp($0.ext, $1.ext) }
+        case .size: return list.sorted { cmp($0.size, $1.size) }
+        case .date: return list.sorted { cmp($0.mtime, $1.mtime) }
+        case .rating: return list.sorted { cmp(metaFor($0).rating, metaFor($1).rating) }
+        case .label: return list.sorted { cmp(metaFor($0).color, metaFor($1).color) }
+        case .tags: return list.sorted { cmp(metaFor($0).tags.joined(separator: ","), metaFor($1).tags.joined(separator: ",")) }
+        }
+    }
     /// Vrai pendant que la visionneuse plein écran est ouverte : les flèches gauche/droite changent de clip au lieu d'avancer image par image.
     var fullScreen = false
     /// Bug d'AppKit qui rogne par moments les bords de la fenêtre (colonne de dossiers, inspecteur) après un
@@ -256,8 +321,14 @@ final class AppModel {
 
     private func update(_ clip: Clip, _ change: (inout ClipMeta) -> Void, tags: Bool = false) {
         var m = metaFor(clip); change(&m); meta[clip.path] = m
-        let c = catalog, path = clip.path
-        Task { await c.saveMeta(path: path, rating: m.rating, color: m.color, note: m.note); if tags { await c.setTags(path: path, tags: m.tags) } }
+        // Si la liste est triée sur un critère de métadonnées, reclasser tout de suite : sinon l'ordre affiché
+        // resterait celui d'avant ce changement jusqu'au prochain filtre/tri.
+        if sortColumn == .rating || sortColumn == .label || sortColumn == .tags { clips = sorted(clips) }
+        let c = catalog, path = clip.path, rootPath = root?.path ?? ""
+        Task {
+            await c.saveMeta(path: path, rating: m.rating, color: m.color, note: m.note)
+            if tags { await c.setTags(path: path, tags: m.tags); availableTags = await c.allTags(root: rootPath) }
+        }
     }
     /// Note/label depuis l'inspecteur ou les raccourcis 0-8 : s'applique à tous les clips sélectionnés (pas
     /// seulement celui-ci) quand il fait partie d'une sélection multiple, comme `menuTargets` le fait déjà pour
@@ -272,12 +343,17 @@ final class AppModel {
         for target in menuTargets(clip) { update(target) { $0.color = newValue } }
     }
     func setNote(_ clip: Clip, _ n: String) { update(clip) { $0.note = n } }
+    /// Mots-clés : comme setRating/setColor, s'appliquent à tous les clips sélectionnés (menuTargets) quand ce
+    /// clip fait partie d'une sélection multiple, pas seulement à lui - sinon un mot-clé ajouté depuis
+    /// l'inspecteur pendant une sélection multiple ne touchait que le dernier clip cliqué.
     func addTag(_ clip: Clip, _ t: String) {
         let tag = t.trimmingCharacters(in: .whitespaces).lowercased()
         guard !tag.isEmpty else { return }
-        update(clip, { if !$0.tags.contains(tag) { $0.tags.append(tag); $0.tags.sort() } }, tags: true)
+        for target in menuTargets(clip) { update(target, { if !$0.tags.contains(tag) { $0.tags.append(tag); $0.tags.sort() } }, tags: true) }
     }
-    func removeTag(_ clip: Clip, _ t: String) { update(clip, { $0.tags.removeAll { $0 == t } }, tags: true) }
+    func removeTag(_ clip: Clip, _ t: String) {
+        for target in menuTargets(clip) { update(target, { $0.tags.removeAll { $0 == t } }, tags: true) }
+    }
 
     /// Ajoute un clip à la file d'export : ses sous-clips s'ils existent, sinon le clip entier (lus dans la base, pas dans le lecteur).
     func addExport(_ clip: Clip) {
@@ -373,7 +449,12 @@ final class AppModel {
         scanCounter += 1
         let id = scanCounter, catalog = catalog
         let metaRoot = url.path
-        Task { meta = await catalog.allMeta(root: metaRoot) }
+        Task {
+            meta = await catalog.allMeta(root: metaRoot)
+            // La note/l'étiquette/les mots-clés arrivent après la première liste (base séparée) : si le tri en
+            // dépend, reclasser une fois connus plutôt que de laisser l'ordre initial (tout à 0) jusqu'au prochain filtre.
+            if sortColumn == .rating || sortColumn == .label || sortColumn == .tags { clips = sorted(clips) }
+        }
         refresh() // affiche tout de suite ce que le catalogue connaît déjà
         scanTask = Task {
             let t0 = Date()
@@ -426,12 +507,14 @@ final class AppModel {
     func refresh() {
         guard let root else { return }
         listTask?.cancel()
-        let q = query, catalog = catalog, path = root.path, rMin = ratingMin, colorF = colorFilter, hMin = heightMin, fpsF = fpsFilter, recursive = includeSubfolders
+        let q = query, catalog = catalog, path = root.path, rMin = ratingMin, colorF = colorFilter, hMin = heightMin, fpsF = fpsFilter, tagF = tagFilter, recursive = includeSubfolders
         listTask = Task {
             try? await Task.sleep(for: .milliseconds(120)) // regroupe les frappes
             if Task.isCancelled { return }
-            let result = await catalog.list(root: path, query: q, ratingMin: rMin, color: colorF, minHeight: hMin, fps: fpsF, recursive: recursive)
-            if !Task.isCancelled { clips = result }
+            async let listed = catalog.list(root: path, query: q, ratingMin: rMin, color: colorF, minHeight: hMin, fps: fpsF, tag: tagF, recursive: recursive)
+            async let tags = catalog.allTags(root: path)
+            let result = await listed
+            if !Task.isCancelled { clips = sorted(result); availableTags = await tags }
             if selected == nil, let name = ProcessInfo.processInfo.environment["KYNEDIT_SELECT"], let c = result.first(where: { $0.name.contains(name) }) {
                 select(c) // sélection automatique pour les essais
                 try? await Task.sleep(for: .seconds(1))
