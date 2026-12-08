@@ -165,6 +165,10 @@ struct ContentView: View {
         // l'aurait laissé la dernière fois qu'il existait.
         .onChange(of: model.showPlayer && model.selected != nil) { _, visible in if visible { pinPlayerDefaults() } }
         .onChange(of: model.showInspector && model.selected != nil) { _, visible in if visible { pinInspectorDefault() } }
+        // `selectedInfo` arrive après coup (sondage du fichier lancé dans une tâche async, voir AppModel.select) -
+        // quasiment toujours encore nil au moment où pinPlayerDefaults() s'exécute juste au-dessus, d'où ce
+        // second appel une fois l'info réellement là pour rattraper le rapport natif du clip.
+        .onChange(of: model.selectedInfo) { _, _ in pinPreviewAspect() }
     }
 
     private func pinPlayerDefaults() {
@@ -178,13 +182,30 @@ struct ContentView: View {
             // grand que les 300 pt voulus par défaut).
             guard splits.count > 1 else { return }
             splits[1].setPosition(max(0, splits[1].bounds.height - 300), ofDividerAt: 0)
+        }
+        pinPreviewAspect()
+    }
+
+    /// [3] : à l'intérieur du lecteur, aperçu/infos - l'aperçu à la largeur réelle du clip (son rapport natif ×
+    /// la hauteur qu'il vient de recevoir), pas une largeur choisie au hasard : demandé pour qu'un clip par
+    /// défaut n'affiche pas de bandes noires évitables sur les côtés. Un repli à 400 pt tant que `selectedInfo`
+    /// n'est pas encore là (voir l'onChange plus haut) plutôt que de ne rien fixer du tout : sans position
+    /// imposée ici, cette poignée - sans plafond des deux côtés depuis le retrait de celui de la colonne
+    /// d'infos (voir PlayerPanel) - s'effondre vers son plancher au lieu de garder une taille raisonnable.
+    private func pinPreviewAspect() {
+        DispatchQueue.main.async {
+            guard model.showPlayer, model.selected != nil,
+                  let w = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let content = w.contentView else { return }
             content.layoutSubtreeIfNeeded()
-            // [3] : à l'intérieur du lecteur, aperçu/infos - l'aperçu à la largeur réelle du clip (son rapport
-            // natif × la hauteur qu'il vient de recevoir), pas une largeur choisie au hasard : demandé pour
-            // qu'un clip par défaut n'affiche pas de bandes noires évitables sur les côtés.
-            guard splits.count > 3, let i = model.selectedInfo, i.width > 0, i.height > 0 else { return }
-            let aspect = CGFloat(i.width) / CGFloat(i.height)
-            let w2 = min(max(60, splits[3].bounds.height * aspect), max(60, splits[3].bounds.width - 280))
+            let splits = Self.findAllSplitViews(in: content)
+            guard splits.count > 3 else { return }
+            let w2: CGFloat
+            if let i = model.selectedInfo, i.width > 0, i.height > 0 {
+                let aspect = CGFloat(i.width) / CGFloat(i.height)
+                w2 = min(max(60, splits[3].bounds.height * aspect), max(60, splits[3].bounds.width - 280))
+            } else {
+                w2 = 400
+            }
             splits[3].setPosition(w2, ofDividerAt: 0)
         }
     }

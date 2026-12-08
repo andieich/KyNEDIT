@@ -90,7 +90,11 @@ struct PlayerPanel: View {
                     list(L("player.subclips"), p.subclips.map { c in (c.id, "\(PlayerModel.shortTimecode(c.tin, fps: p.fps)) → \(PlayerModel.shortTimecode(c.tout, fps: p.fps))  \(c.name)", { p.seek(c.tin) }, { p.removeSubclip(c) }) })
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .topLeading)
-                .frame(minWidth: 280, idealWidth: 420, maxWidth: 620)
+                // maxWidth retiré : un plafond ici bornait, de fait, le plancher que l'aperçu pouvait
+                // atteindre en sens inverse (cette poignée ne fait que transférer l'espace entre les deux
+                // côtés - rétrécir l'aperçu agrandit forcément cette colonne) et empêchait de rétrécir
+                // l'aperçu assez pour faire disparaître les bandes noires d'un clip non 16:9.
+                .frame(minWidth: 280, idealWidth: 420)
                 .layoutPriority(1)
         }
         // minHeight/maxHeight : panneau indépendant maintenant (voir ContentView), avec sa propre poignée
