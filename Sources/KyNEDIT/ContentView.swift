@@ -26,9 +26,9 @@ struct ContentView: View {
                 // voir AppModel.showSidebar et consorts) - n'a de sens que dans cet onglet, les autres n'ont
                 // pas ces panneaux.
                 if tab == .explorer {
-                    panelToggle("sidebar.leading", active: model.showSidebar, help: L("panel.sidebar")) { model.showSidebar.toggle() }
-                    panelToggle("sidebar.trailing", active: model.showInspector, help: L("panel.inspector")) { model.showInspector.toggle() }
-                    panelToggle("rectangle.bottomthird.inset.filled", active: model.showPlayer, help: L("panel.player")) { model.showPlayer.toggle() }
+                    panelToggle("sidebar.leading", active: model.showSidebar, help: L("panel.sidebar")) { withAnimation(.easeInOut(duration: 0.2)) { model.showSidebar.toggle() } }
+                    panelToggle("sidebar.trailing", active: model.showInspector, help: L("panel.inspector")) { withAnimation(.easeInOut(duration: 0.2)) { model.showInspector.toggle() } }
+                    panelToggle("rectangle.bottomthird.inset.filled", active: model.showPlayer, help: L("panel.player")) { withAnimation(.easeInOut(duration: 0.2)) { model.showPlayer.toggle() } }
                 }
                 TextField(L("search.placeholder"), text: $model.query).textFieldStyle(.plain)
                     .padding(.horizontal, 10).frame(height: 28).frame(maxWidth: 360)
@@ -55,8 +55,15 @@ struct ContentView: View {
                 // de son propre panneau - et chaque glisser est, de fait, celui du Finder (NSSplitView).
                 HSplitView {
                     if model.showSidebar {
+                        // layoutPriority : sans lui, un agrandissement de la FENÊTRE (zoom au lancement compris -
+                        // contrairement à un glisser de poignée, déjà testé sans ce correctif) répartit l'espace
+                        // en plus en gardant à peu près les proportions déjà à l'écran plutôt qu'en le donnant
+                        // tout au panneau sans plafond (grille/liste) - un panneau de dossiers ouvert en
+                        // conséquence bien plus large que `idealWidth`. Une priorité plus haute le fait tenir
+                        // sa taille pendant qu'un agrandissement profite à l'autre côté, sans plafond lui.
                         Sidebar(model: model)
                             .frame(minWidth: 140, idealWidth: 220, maxWidth: 480)
+                            .layoutPriority(1)
                     }
                     VSplitView {
                         HSplitView {
@@ -65,7 +72,12 @@ struct ContentView: View {
                             // il peut toujours rétrécir jusqu'à son plancher plutôt que déborder (.clipped()).
                             GeometryReader { geo in
                                 Group {
-                                    if model.root == nil { EmptyState(model: model) } else { ClipList(model: model, availableWidth: geo.size.width) }
+                                    // maxWidth/maxHeight : centre réellement le message "Ouvrir un dossier" dans
+                                    // tout le panneau (GeometryReader, par défaut, n'aligne son contenu qu'en
+                                    // haut à gauche) - ClipList, elle, gère déjà seule tout l'espace qu'on lui
+                                    // donne et n'en a pas besoin.
+                                    if model.root == nil { EmptyState(model: model).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                                    else { ClipList(model: model, availableWidth: geo.size.width) }
                                 }.id(model.selected == nil)
                                 // Largeur réelle de la grille (pour que haut/bas en vue grille sautent d'une
                                 // vraie rangée, voir ClipGridLayout.columns) : son propre panneau la donne
@@ -76,14 +88,22 @@ struct ContentView: View {
                             .clipped()
                             .frame(minWidth: 300, maxWidth: .infinity)
                             if model.showInspector, let sel = model.selected {
+                                // layoutPriority : même correctif que le panneau de dossiers ci-dessus, pour la
+                                // même raison - sans lui, l'inspecteur grandirait lui aussi lors d'un
+                                // agrandissement de fenêtre plutôt que de laisser tout profiter à la grille/liste.
                                 InspectorPanel(model: model, clip: sel)
                                     .frame(minWidth: 220, idealWidth: 276, maxWidth: 420)
+                                    .layoutPriority(1)
                             }
                         }
                         .frame(minHeight: 200, maxHeight: .infinity)
                         if model.showPlayer && model.selected != nil {
+                            // layoutPriority : pareil, à la verticale cette fois - sans lui, le lecteur grandirait
+                            // lui aussi lors d'un agrandissement de fenêtre plutôt que de laisser tout profiter à
+                            // la rangée grille/liste + inspecteur au-dessus de lui.
                             PlayerPanel(model: model)
                                 .frame(minHeight: 220, idealHeight: 300, maxHeight: .infinity)
+                                .layoutPriority(1)
                         }
                     }
                 }
@@ -105,6 +125,15 @@ struct ContentView: View {
                 // ce calcul est piloté par le contenu réel, donc fiable quels que soient l'écran et son échelle —
                 // vérifié sur deux configurations d'écran différentes, sans jamais reproduire le rognage ci-dessus.
                 w.zoom(nil)
+                // `idealWidth` sur le panneau de dossiers (voir plus haut) ne pilote que sa taille "naturelle" -
+                // sans effet ici puisque la fenêtre, elle, a une taille imposée de l'extérieur (zoom() au-dessus) :
+                // NSSplitView, pour une taille externe, a plutôt tendance à pousser la première poignée vers son
+                // plafond (`maxWidth`), pas vers `idealWidth` - d'où un panneau de dossiers bien plus large que
+                // voulu au premier lancement. On fixe donc une fois, ici, la position réelle du séparateur -
+                // un passage de mise en page d'abord, pour que la largeur qu'on lui donne (zoom() venant de
+                // s'appliquer) soit la bonne avant qu'il ne la redécoupe.
+                w.contentView?.layoutSubtreeIfNeeded()
+                if let split = w.contentView.flatMap(Self.findSplitView) { split.setPosition(220, ofDividerAt: 0) }
             }
         }
         .onAppear { // ouverture automatique d'un dossier pour les essais (KYNEDIT_OPEN=/chemin)
@@ -132,6 +161,15 @@ struct ContentView: View {
         nudgeWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
     }
+
+    /// Premier NSSplitView trouvé (parcours en profondeur, la vue elle-même d'abord) : pour quatre panneaux
+    /// imbriqués (voir plus haut), c'est le plus externe - dossiers/reste - qu'on trouve ainsi en premier,
+    /// celui dont on fixe la position initiale au lancement.
+    private static func findSplitView(in view: NSView) -> NSSplitView? {
+        if let s = view as? NSSplitView { return s }
+        for sub in view.subviews { if let found = findSplitView(in: sub) { return found } }
+        return nil
+    }
 }
 
 func button(_ title: String, main: Bool = false, action: @escaping () -> Void) -> some View {
@@ -141,6 +179,17 @@ func button(_ title: String, main: Bool = false, action: @escaping () -> Void) -
             .background(main ? Socle.action : Socle.control, in: RoundedRectangle(cornerRadius: 5))
             .foregroundColor(main ? Socle.onAction : Socle.text)
     }.buttonStyle(.plain)
+}
+
+/// Variante symbole seul de `button()` ci-dessus (même fond/coins), pour une action fréquente du lecteur
+/// (marqueur, sous-clip) qui n'a plus la place pour son intitulé une fois la rangée resserrée - voir PlayerPanel.
+func iconButton(_ systemName: String, main: Bool = false, help: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+        Image(systemName: systemName).font(.system(size: 13, weight: .semibold))
+            .frame(width: 36, height: 28)
+            .background(main ? Socle.action : Socle.control, in: RoundedRectangle(cornerRadius: 5))
+            .foregroundColor(main ? Socle.onAction : Socle.text)
+    }.buttonStyle(.plain).help(help)
 }
 
 /// Bouton de barre d'outils pour montrer/cacher un panneau (voir AppModel.showSidebar et consorts) : symbole
