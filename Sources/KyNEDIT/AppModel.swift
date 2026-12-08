@@ -40,6 +40,11 @@ final class AppModel {
     /// Remet à zéro les filtres de résolution/cadence/note/étiquette/mot-clé en un geste. La recherche libre
     /// (barre du haut) n'en fait pas partie : elle n'est pas affichée parmi les puces de filtre.
     func resetFilters() { ratingMin = 0; colorFilter = 0; heightMin = 0; fpsFilter = 0; tagFilter = "" }
+    /// Visibilité des trois panneaux annexes de l'Explorateur (persistée) : le panneau grille/liste lui-même
+    /// n'a pas d'interrupteur, rien d'autre ne resterait à l'écran si on l'éteignait aussi.
+    var showSidebar = (UserDefaults.standard.object(forKey: "showSidebar") as? Bool) ?? true { didSet { UserDefaults.standard.set(showSidebar, forKey: "showSidebar") } }
+    var showInspector = (UserDefaults.standard.object(forKey: "showInspector") as? Bool) ?? true { didSet { UserDefaults.standard.set(showInspector, forKey: "showInspector") } }
+    var showPlayer = (UserDefaults.standard.object(forKey: "showPlayer") as? Bool) ?? true { didSet { UserDefaults.standard.set(showPlayer, forKey: "showPlayer") } }
     /// Colonnes visibles de la vue liste (persistées) ; `name` n'y figure jamais, elle est toujours affichée.
     var visibleColumns: Set<ListColumn> = AppModel.loadVisibleColumns() { didSet { UserDefaults.standard.set(visibleColumns.map { $0.rawValue }, forKey: "visibleColumns") } }
     private static func loadVisibleColumns() -> Set<ListColumn> {

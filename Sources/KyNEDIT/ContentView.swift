@@ -22,6 +22,14 @@ struct ContentView: View {
                         .onTapGesture { tab = t }
                 }
                 Spacer()
+                // Un interrupteur par panneau annexe de l'Explorateur (pas pour la grille/liste elle-même,
+                // voir AppModel.showSidebar et consorts) - n'a de sens que dans cet onglet, les autres n'ont
+                // pas ces panneaux.
+                if tab == .explorer {
+                    panelToggle("sidebar.leading", active: model.showSidebar, help: L("panel.sidebar")) { model.showSidebar.toggle() }
+                    panelToggle("sidebar.trailing", active: model.showInspector, help: L("panel.inspector")) { model.showInspector.toggle() }
+                    panelToggle("rectangle.bottomthird.inset.filled", active: model.showPlayer, help: L("panel.player")) { model.showPlayer.toggle() }
+                }
                 TextField(L("search.placeholder"), text: $model.query).textFieldStyle(.plain)
                     .padding(.horizontal, 10).frame(height: 28).frame(maxWidth: 360)
                     .background(Socle.sunken, in: RoundedRectangle(cornerRadius: 5))
@@ -46,8 +54,10 @@ struct ContentView: View {
                 // la position de chaque séparateur et la fait vivre, nativement synchronisée à la vraie taille
                 // de son propre panneau - et chaque glisser est, de fait, celui du Finder (NSSplitView).
                 HSplitView {
-                    Sidebar(model: model)
-                        .frame(minWidth: 140, idealWidth: 220, maxWidth: 480)
+                    if model.showSidebar {
+                        Sidebar(model: model)
+                            .frame(minWidth: 140, idealWidth: 220, maxWidth: 480)
+                    }
                     VSplitView {
                         HSplitView {
                             // Seul panneau sans plafond de largeur : lui seul absorbe un agrandissement ou un
@@ -65,13 +75,13 @@ struct ContentView: View {
                             }
                             .clipped()
                             .frame(minWidth: 300, maxWidth: .infinity)
-                            if let sel = model.selected {
+                            if model.showInspector, let sel = model.selected {
                                 InspectorPanel(model: model, clip: sel)
                                     .frame(minWidth: 220, idealWidth: 276, maxWidth: 420)
                             }
                         }
                         .frame(minHeight: 200, maxHeight: .infinity)
-                        if model.selected != nil {
+                        if model.showPlayer && model.selected != nil {
                             PlayerPanel(model: model)
                                 .frame(minHeight: 220, idealHeight: 300, maxHeight: .infinity)
                         }
@@ -131,6 +141,19 @@ func button(_ title: String, main: Bool = false, action: @escaping () -> Void) -
             .background(main ? Socle.action : Socle.control, in: RoundedRectangle(cornerRadius: 5))
             .foregroundColor(main ? Socle.onAction : Socle.text)
     }.buttonStyle(.plain)
+}
+
+/// Bouton de barre d'outils pour montrer/cacher un panneau (voir AppModel.showSidebar et consorts) : symbole
+/// seul, mis en évidence quand le panneau est affiché - même langage que les onglets juste à côté (fond plein
+/// quand actif), pas le bouton texte `button()` ci-dessus qui n'a pas de variante symbole.
+func panelToggle(_ systemName: String, active: Bool, help: String, action: @escaping () -> Void) -> some View {
+    Image(systemName: systemName).font(.system(size: 13))
+        .foregroundColor(active ? Socle.textStrong : Socle.muted)
+        .frame(width: 28, height: 28)
+        .background(active ? Socle.control : .clear, in: RoundedRectangle(cornerRadius: 5))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: action)
+        .help(help)
 }
 
 struct EmptyState: View {
