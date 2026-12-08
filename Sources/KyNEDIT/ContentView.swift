@@ -79,7 +79,7 @@ struct ContentView: View {
                     VStack(spacing: 0) {
                         HStack(spacing: 0) {
                             Group {
-                                if model.root == nil { EmptyState(model: model) } else { ClipList(model: model) }
+                                if model.root == nil { EmptyState(model: model) } else { ClipList(model: model, availableWidth: clipListWidth) }
                             }.id(model.selected == nil)
                             .frame(width: clipListWidth).clipped()
                             // Largeur réelle de la grille (pour que haut/bas en vue grille sautent d'une vraie
@@ -242,6 +242,13 @@ extension View {
 
 struct ClipList: View {
     let model: AppModel
+    /// Largeur réellement disponible pour la liste (déjà calculée par `ContentView`, qui en tient compte pour
+    /// placer ce panneau) : transmise en paramètre plutôt que remesurée ici par un `GeometryReader` interne, dont
+    /// le premier relevé peut arriver en retard d'une passe de mise en page AppKit juste après un changement de
+    /// sélection (ce `GeometryReader` est alors entièrement recréé avec la vue, voir le `.id` au point d'appel) -
+    /// ce qui a longtemps laissé le bouton Colonnes se repositionner correctement (lui, réactif en continu) tandis
+    /// que Nom restait figée à l'ancienne largeur, plus large (calculée une seule fois, de travers).
+    let availableWidth: CGFloat
     @State private var listContentHeight: CGFloat = 0
     /// Largeur occupée par Nom tant qu'elle n'a pas été redimensionnée à la main (`model.width(for: .name)`
     /// reste alors `nil`) : voir `recomputeAutoNameWidth`, qui explique pourquoi ce n'est PAS une simple mesure
@@ -376,16 +383,16 @@ struct ClipList: View {
                             }
                         }
                     }
-                    .frame(minWidth: max(outerH.size.width, totalColumnsWidth) - columnsMenuWidth, minHeight: outerH.size.height, alignment: .topLeading)
+                    .frame(minWidth: max(availableWidth, totalColumnsWidth) - columnsMenuWidth, minHeight: outerH.size.height, alignment: .topLeading)
                     }
                     columnsMenu
                         .background { GeometryReader { g in Color.clear.preference(key: ColumnsMenuWidthKey.self, value: g.size.width) } }
                         .onPreferenceChange(ColumnsMenuWidthKey.self) { columnsMenuWidth = $0 }
                         .padding(EdgeInsets(top: 5, leading: 0, bottom: 0, trailing: 7))
                 }
-                .onAppear { recomputeAutoNameWidth(outerH.size.width) }
-                .onChange(of: outerH.size.width) { recomputeAutoNameWidth($0) }
-                .onChange(of: model.visibleColumns) { _ in recomputeAutoNameWidth(outerH.size.width) }
+                .onAppear { recomputeAutoNameWidth(availableWidth) }
+                .onChange(of: availableWidth) { recomputeAutoNameWidth($0) }
+                .onChange(of: model.visibleColumns) { _ in recomputeAutoNameWidth(availableWidth) }
             }
             }
         }
