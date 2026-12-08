@@ -239,6 +239,15 @@ struct ClipList: View {
     /// Largeur de la colonne au début du glissement en cours, par colonne (vide hors glissement) : la base sur
     /// laquelle ajouter `translation.width`, pour ne pas accumuler l'écart à chaque rafraîchissement de la vue.
     @State private var dragStartWidths: [ListColumn: CGFloat] = [:]
+    /// Somme des largeurs de colonnes visibles (Nom comprise, avec un plancher tant qu'elle est flexible) :
+    /// sert à savoir si le contenu dépasse la largeur du panneau, pour activer le défilement horizontal
+    /// plutôt que de laisser les dernières colonnes se faire couper hors champ (comme le Finder).
+    private var totalColumnsWidth: CGFloat {
+        let nameW = model.width(for: .name) ?? max(nameColumnWidth, 150)
+        let others = model.columnOrder.filter { model.visibleColumns.contains($0) }
+            .reduce(CGFloat(0)) { $0 + (model.width(for: $1) ?? 90) }
+        return nameW + others
+    }
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .trailing, spacing: 6) {
@@ -272,63 +281,75 @@ struct ClipList: View {
                     Text(L("empty.folder")).foregroundColor(Socle.subtle).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else { ClipGrid(model: model) }
             } else {
-            // Le bouton Colonnes est posé en survol (ZStack), pas dans le flux du HStack : mis dans le flux
-            // (après un Spacer), il grignote la largeur flexible de la colonne Nom - qui n'a alors plus la même
-            // largeur que dans les lignes, puisque celles-ci n'ont pas ce bouton. D'où le dérapage de toutes
-            // les colonnes fixes (TYPE, TAILLE, ...) entre l'en-tête et les lignes. En survol, le HStack ci-
-            // dessous a exactement la même largeur disponible qu'une ligne, donc la colonne Nom s'y cale pareil.
-            ZStack(alignment: .trailing) {
-                HStack(spacing: 0) {
-                    listHeaderCell(.name)
-                    ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { c in listHeaderCell(c) }
-                }
-                // Alignée à gauche comme la ligne (même frame flexible) : sinon, une fois `name` elle-même
-                // redimensionnée (largeur fixe, non flexible), plus rien n'occupe l'espace en trop et le
-                // ZStack - aligné à droite pour poser le bouton Colonnes - pousse tout l'en-tête vers la
-                // droite, désalignant chaque colonne par rapport aux lignes en dessous.
-                .frame(maxWidth: .infinity, alignment: .leading)
-                columnsMenu
-            }
-            // Mêmes marges que chaque ligne (EdgeInsets leading 4/trailing 7 plus bas) : sinon, la colonne
-            // Nom - de largeur flexible dans l'en-tête comme dans les lignes - n'obtient pas le même espace
-            // disponible dans les deux cas, et les colonnes fixes qui la suivent dérivent par rapport à l'en-tête.
-            .padding(EdgeInsets(top: 5, leading: 4, bottom: 5, trailing: 7))
-            .onPreferenceChange(NameColumnWidthKey.self) { nameColumnWidth = $0 }
-            Divider().overlay(Color(hex: 0x2E2E2E))
-            if model.clips.isEmpty && !model.scanning {
-                Text(L("empty.folder")).foregroundColor(Socle.subtle).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                // ScrollView + LazyVStack plutôt qu'un `List` natif (NSTableView) : ce dernier capte tout clic
-                // dans son propre cadre, y compris sous la dernière rangée, et ne laisse jamais passer un clic
-                // vers une vue placée derrière lui - le même geste « espace vide » que ClipGrid y était donc
-                // sans effet. Même technique ici : un calque vide sous le contenu, au moins aussi haut que la
-                // zone visible et que le contenu réel (voir le commentaire équivalent dans ClipGrid).
-                GeometryReader { outer in
-                    ScrollView {
-                        ZStack(alignment: .topLeading) {
-                            Color.clear.frame(maxWidth: .infinity, minHeight: max(outer.size.height, listContentHeight))
-                                .contentShape(Rectangle()).onTapGesture { model.deselectAll() }
-                            LazyVStack(spacing: 0) {
-                                ForEach(model.clips) { c in
-                                    HStack(spacing: 0) {
-                                        // Hauteur fixe sur chaque cellule, pas seulement sur la ligne : `label` est
-                                        // un HStack vide quand le clip n'a pas d'étiquette (aucune hauteur propre),
-                                        // ce qui faisait un trait de séparation tronqué/invisible sur ces lignes-là.
-                                        listRowCell(.name, c).frame(height: rowCellHeight).overlay(alignment: .trailing) { columnDivider }
-                                        ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { col in
-                                            listRowCell(col, c).frame(height: rowCellHeight).overlay(alignment: .trailing) { columnDivider }
-                                        }
-                                    }
-                                    .font(.system(size: 12)).padding(EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 7))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(model.selection.contains(c.path) ? Socle.control : Color.clear)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture(count: 1) { model.click(c) }
-                                    .clipMenu(c, model)
-                                }
-                            }.background(GeometryReader { g in Color.clear.preference(key: ListContentHeightKey.self, value: g.size.height) })
+            // Tout l'en-tête et les lignes vivent dans UN défilement horizontal commun (plutôt que l'en-tête
+            // fixe + lignes seules à défiler avant) : sinon, élargir des colonnes au-delà de la largeur du
+            // panneau coupait les dernières (KEYWORDS, Colonnes...) sans aucun moyen de les voir. `.frame`
+            // en bas force le contenu à au moins la largeur du panneau (remplissage normal, comme avant) ou à
+            // la somme des colonnes si elle dépasse (défilement, comme le Finder).
+            GeometryReader { outerH in
+                ScrollView(.horizontal, showsIndicators: true) {
+                    VStack(spacing: 0) {
+                        // Le bouton Colonnes est posé en survol (ZStack), pas dans le flux du HStack : mis dans le flux
+                        // (après un Spacer), il grignote la largeur flexible de la colonne Nom - qui n'a alors plus la même
+                        // largeur que dans les lignes, puisque celles-ci n'ont pas ce bouton. D'où le dérapage de toutes
+                        // les colonnes fixes (TYPE, TAILLE, ...) entre l'en-tête et les lignes. En survol, le HStack ci-
+                        // dessous a exactement la même largeur disponible qu'une ligne, donc la colonne Nom s'y cale pareil.
+                        ZStack(alignment: .trailing) {
+                            HStack(spacing: 0) {
+                                listHeaderCell(.name)
+                                ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { c in listHeaderCell(c) }
+                            }
+                            // Alignée à gauche comme la ligne (même frame flexible) : sinon, une fois `name` elle-même
+                            // redimensionnée (largeur fixe, non flexible), plus rien n'occupe l'espace en trop et le
+                            // ZStack - aligné à droite pour poser le bouton Colonnes - pousse tout l'en-tête vers la
+                            // droite, désalignant chaque colonne par rapport aux lignes en dessous.
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            columnsMenu
                         }
-                    }.onPreferenceChange(ListContentHeightKey.self) { listContentHeight = $0 }
+                        // Mêmes marges que chaque ligne (EdgeInsets leading 4/trailing 7 plus bas) : sinon, la colonne
+                        // Nom - de largeur flexible dans l'en-tête comme dans les lignes - n'obtient pas le même espace
+                        // disponible dans les deux cas, et les colonnes fixes qui la suivent dérivent par rapport à l'en-tête.
+                        .padding(EdgeInsets(top: 5, leading: 4, bottom: 5, trailing: 7))
+                        .onPreferenceChange(NameColumnWidthKey.self) { nameColumnWidth = $0 }
+                        Divider().overlay(Color(hex: 0x2E2E2E))
+                        if model.clips.isEmpty && !model.scanning {
+                            Text(L("empty.folder")).foregroundColor(Socle.subtle).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            // ScrollView + LazyVStack plutôt qu'un `List` natif (NSTableView) : ce dernier capte tout clic
+                            // dans son propre cadre, y compris sous la dernière rangée, et ne laisse jamais passer un clic
+                            // vers une vue placée derrière lui - le même geste « espace vide » que ClipGrid y était donc
+                            // sans effet. Même technique ici : un calque vide sous le contenu, au moins aussi haut que la
+                            // zone visible et que le contenu réel (voir le commentaire équivalent dans ClipGrid).
+                            GeometryReader { outerV in
+                                ScrollView {
+                                    ZStack(alignment: .topLeading) {
+                                        Color.clear.frame(maxWidth: .infinity, minHeight: max(outerV.size.height, listContentHeight))
+                                            .contentShape(Rectangle()).onTapGesture { model.deselectAll() }
+                                        LazyVStack(spacing: 0) {
+                                            ForEach(model.clips) { c in
+                                                HStack(spacing: 0) {
+                                                    // Hauteur fixe sur chaque cellule, pas seulement sur la ligne : `label` est
+                                                    // un HStack vide quand le clip n'a pas d'étiquette (aucune hauteur propre),
+                                                    // ce qui faisait un trait de séparation tronqué/invisible sur ces lignes-là.
+                                                    listRowCell(.name, c).frame(height: rowCellHeight).overlay(alignment: .trailing) { columnDivider }
+                                                    ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { col in
+                                                        listRowCell(col, c).frame(height: rowCellHeight).overlay(alignment: .trailing) { columnDivider }
+                                                    }
+                                                }
+                                                .font(.system(size: 12)).padding(EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 7))
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .background(model.selection.contains(c.path) ? Socle.control : Color.clear)
+                                                .contentShape(Rectangle())
+                                                .onTapGesture(count: 1) { model.click(c) }
+                                                .clipMenu(c, model)
+                                            }
+                                        }.background(GeometryReader { g in Color.clear.preference(key: ListContentHeightKey.self, value: g.size.height) })
+                                    }
+                                }.onPreferenceChange(ListContentHeightKey.self) { listContentHeight = $0 }
+                            }
+                        }
+                    }
+                    .frame(minWidth: max(outerH.size.width, totalColumnsWidth), minHeight: outerH.size.height, alignment: .topLeading)
                 }
             }
             }
@@ -400,6 +421,9 @@ struct ClipList: View {
     private let headerCellHeight: CGFloat = 16
     /// Même principe que `headerCellHeight`, pour les lignes (police 12 au lieu de 10.5 - un peu plus haute).
     private let rowCellHeight: CGFloat = 16
+    /// Espace laissé entre le texte d'une cellule et le trait de séparation à sa droite : sans lui, le texte
+    /// (tronqué) touche directement la ligne, les deux se confondant presque visuellement.
+    private let cellTrailingGap: CGFloat = 6
 
     /// En-tête de colonne : clic pour trier (inverse l'ordre si déjà active), glisser le texte pour réordonner
     /// la colonne (comme le Finder, `name` comprise - elle reste toujours première, seule sa largeur bouge).
@@ -412,11 +436,13 @@ struct ClipList: View {
                 if model.sortColumn == c { Text(model.sortAscending ? "▲" : "▼").font(.system(size: 7)) }
             }
             .foregroundColor(model.sortColumn == c ? Socle.accentText : Socle.subtle)
+            .padding(.trailing, cellTrailingGap)
             .frame(maxWidth: w == nil ? .infinity : w, alignment: .leading).frame(width: w)
-            // Tant que `name` n'a jamais été redimensionnée (largeur flexible), on mesure sa largeur réelle
-            // pour que la première poignée de glissement parte de là, et non d'une valeur arbitraire qui la
-            // ferait sauter brutalement à l'écran.
-            .background { if c == .name && w == nil { GeometryReader { g in Color.clear.preference(key: NameColumnWidthKey.self, value: g.size.width) } } }
+            // Mesure en continu la largeur réelle de `name`, pour que la première poignée de glissement parte
+            // de là plutôt que d'une valeur arbitraire. Toujours posée (pas seulement tant que `w == nil`) :
+            // la retirer dès la colonne redimensionnée une fois changeait la forme de la vue EN PLEIN
+            // glissement, ce qui réinitialisait le geste et faisait sauter la largeur de façon erratique.
+            .background { if c == .name { GeometryReader { g in Color.clear.preference(key: NameColumnWidthKey.self, value: g.size.width) } } }
             .contentShape(Rectangle())
             .onTapGesture { if model.sortColumn == c { model.sortAscending.toggle() } else { model.sortColumn = c; model.sortAscending = true } }
             .onDrag { NSItemProvider(object: c.rawValue as NSString) }
@@ -442,7 +468,7 @@ struct ClipList: View {
 
     /// Trait vertical visible (1pt) sur le bord droit d'une colonne, comme les lignes de séparation du Finder
     /// en vue liste ; purement visuel dans les lignes, posé sous la poignée de redimensionnement dans l'en-tête.
-    private var columnDivider: some View { Rectangle().fill(Socle.border).frame(width: 1) }
+    private var columnDivider: some View { Rectangle().fill(Socle.columnDivider).frame(width: 1) }
 
     /// Poignée de 10 pt sur le bord droit d'une colonne (centrée sur le trait visible) : son glissement en
     /// ajuste la largeur. Posée au-dessus du texte de l'en-tête (ZStack), elle intercepte le geste avant le
@@ -458,6 +484,34 @@ struct ClipList: View {
                     model.setWidth(c, base + v.translation.width)
                 }
                 .onEnded { _ in dragStartWidths[c] = nil })
+            // Comme le Finder : double-cliquer la poignée ajuste la colonne au plus large de son contenu
+            // (ou de son en-tête), au lieu de la laisser à une largeur arbitraire.
+            .onTapGesture(count: 2) { model.setWidth(c, idealWidth(for: c)) }
+    }
+
+    /// Largeur qui montre, sans troncature, la plus longue valeur affichée dans `c` (ou son en-tête si plus
+    /// large) - mesurée avec la police réellement utilisée, comme la case « ajuster au contenu » du Finder.
+    private func idealWidth(for c: ListColumn) -> CGFloat {
+        let rowFont = NSFont.systemFont(ofSize: 12)
+        let headerFont = NSFont.systemFont(ofSize: 10.5)
+        func width(_ s: String, _ f: NSFont) -> CGFloat { (s as NSString).size(withAttributes: [.font: f]).width }
+        var maxContent: CGFloat = c == .label ? 9 : 0
+        for clip in model.clips {
+            let m = model.meta[clip.path]
+            let text: String
+            switch c {
+            case .name: text = clip.name
+            case .kind: text = L("kind.\(clip.kind == .video ? "video" : clip.kind == .audio ? "audio" : "image")") + " · " + clip.ext.uppercased()
+            case .size: text = ByteCountFormatter.string(fromByteCount: clip.size, countStyle: .file)
+            case .date: text = Date(timeIntervalSince1970: clip.mtime).formatted(date: .abbreviated, time: .shortened)
+            case .rating: text = (m?.rating ?? 0) > 0 ? String(repeating: "★", count: m?.rating ?? 0) : "–"
+            case .label: text = ""
+            case .tags: text = (m?.tags ?? []).joined(separator: ", ")
+            }
+            maxContent = max(maxContent, width(text, rowFont))
+        }
+        let headerWidth = width(L(c.titleKey).uppercased(), headerFont) + (c != .name ? 10 : 0) // réserve la flèche de tri
+        return max(maxContent, headerWidth) + cellTrailingGap + 10
     }
 
     /// Contenu d'une cellule de ligne ; note/étiquette/mots-clés viennent de `model.meta`, comme dans ClipGrid.
@@ -470,26 +524,30 @@ struct ClipList: View {
             // Respecte une largeur fixée à la main (poignée de l'en-tête) comme les autres colonnes ; sinon
             // flexible (`nil`) comme avant. Oublier ce cas ici - largeur toujours flexible - désynchronisait
             // la ligne de son en-tête dès que `name` était redimensionnée : tout ce qui suit dérapait d'autant.
-            Text(clip.name).lineLimit(1).foregroundColor(Socle.textStrong)
+            // La marge de fin (avant le `.frame`) réduit la place dont le texte dispose réellement, pas la
+            // largeur de la cellule elle-même : le trait de séparation reste pile sur la poignée de
+            // redimensionnement, seul le texte s'arrête un peu plus tôt pour ne pas le toucher.
+            Text(clip.name).lineLimit(1).foregroundColor(Socle.textStrong).padding(.trailing, cellTrailingGap)
                 .frame(maxWidth: model.width(for: .name) == nil ? .infinity : model.width(for: .name), alignment: .leading)
                 .frame(width: model.width(for: .name))
         case .kind:
             Text(L("kind.\(clip.kind == .video ? "video" : clip.kind == .audio ? "audio" : "image")") + " · " + clip.ext.uppercased())
-                .lineLimit(1).foregroundColor(Socle.muted).frame(width: model.width(for: c), alignment: .leading)
+                .lineLimit(1).foregroundColor(Socle.muted).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         case .size:
             Text(ByteCountFormatter.string(fromByteCount: clip.size, countStyle: .file))
-                .lineLimit(1).foregroundColor(Socle.muted).frame(width: model.width(for: c), alignment: .leading)
+                .lineLimit(1).foregroundColor(Socle.muted).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         case .date:
             Text(Date(timeIntervalSince1970: clip.mtime).formatted(date: .abbreviated, time: .shortened))
-                .lineLimit(1).foregroundColor(Socle.muted).frame(width: model.width(for: c), alignment: .leading)
+                .lineLimit(1).foregroundColor(Socle.muted).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         case .rating:
             Text((m?.rating ?? 0) > 0 ? String(repeating: "★", count: m?.rating ?? 0) : "–")
-                .lineLimit(1).foregroundColor(Socle.action).frame(width: model.width(for: c), alignment: .leading)
+                .lineLimit(1).foregroundColor(Socle.action).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         case .label:
             HStack(spacing: 0) { if let m, m.color > 0 { Circle().fill(labelColors[m.color]).frame(width: 9, height: 9) } }
-                .frame(width: model.width(for: c), alignment: .leading)
+                .padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         case .tags:
-            Text((m?.tags ?? []).joined(separator: ", ")).lineLimit(1).foregroundColor(Socle.muted).frame(width: model.width(for: c), alignment: .leading)
+            Text((m?.tags ?? []).joined(separator: ", ")).lineLimit(1).foregroundColor(Socle.muted)
+                .padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         }
     }
 }

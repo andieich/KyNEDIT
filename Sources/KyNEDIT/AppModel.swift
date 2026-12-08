@@ -79,7 +79,7 @@ final class AppModel {
     /// généreuse : à 100 ou moins, les 5 étoiles passaient sur deux lignes dans la cellule.
     var columnWidths: [ListColumn: CGFloat] = AppModel.loadColumnWidths() { didSet { AppModel.saveColumnWidths(columnWidths) } }
     private static func defaultColumnWidth(_ c: ListColumn) -> CGFloat {
-        switch c { case .name: 0; case .kind: 90; case .size: 90; case .date: 130; case .rating: 110; case .label: 60; case .tags: 160 }
+        switch c { case .name: 0; case .kind: 90; case .size: 90; case .date: 142; case .rating: 110; case .label: 60; case .tags: 160 }
     }
     /// `nil` pour `name` tant qu'elle n'a jamais été redimensionnée à la main : elle remplit alors l'espace
     /// restant (largeur flexible). Une fois glissée une fois, elle se fige comme les autres colonnes.
