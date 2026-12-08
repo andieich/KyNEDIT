@@ -225,13 +225,6 @@ private struct ListContentHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-/// Largeur réellement affichée de la colonne Nom (flexible tant qu'elle n'a pas été redimensionnée à la
-/// main) : sert de base au premier glissement de sa poignée, pour ne pas la faire sauter à une valeur arbitraire.
-private struct NameColumnWidthKey: PreferenceKey {
-    static let defaultValue: CGFloat = 220
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 /// Largeur réellement affichée du bouton Colonnes : sert à lui réserver sa propre place (voir le commentaire
 /// au point d'appel), plutôt que de deviner une largeur fixe qui serait fausse pour une autre langue.
 private struct ColumnsMenuWidthKey: PreferenceKey {
@@ -250,19 +243,37 @@ extension View {
 struct ClipList: View {
     let model: AppModel
     @State private var listContentHeight: CGFloat = 0
-    @State private var nameColumnWidth: CGFloat = 220
+    /// Largeur occupée par Nom tant qu'elle n'a pas été redimensionnée à la main (`model.width(for: .name)`
+    /// reste alors `nil`) : voir `recomputeAutoNameWidth`, qui explique pourquoi ce n'est PAS une simple mesure
+    /// passive du rendu.
+    @State private var autoNameWidth: CGFloat = 220
     @State private var columnsMenuWidth: CGFloat = 90
     /// Largeur de la colonne au début du glissement en cours, par colonne (vide hors glissement) : la base sur
     /// laquelle ajouter `translation.width`, pour ne pas accumuler l'écart à chaque rafraîchissement de la vue.
     @State private var dragStartWidths: [ListColumn: CGFloat] = [:]
-    /// Somme des largeurs de colonnes visibles (Nom comprise, avec un plancher tant qu'elle est flexible) :
-    /// sert à savoir si le contenu dépasse la largeur du panneau, pour activer le défilement horizontal
-    /// plutôt que de laisser les dernières colonnes se faire couper hors champ (comme le Finder).
+    /// Somme des largeurs de colonnes visibles (Nom comprise) : sert à savoir si le contenu dépasse la largeur
+    /// du panneau, pour activer le défilement horizontal plutôt que de laisser les dernières colonnes se faire
+    /// couper hors champ (comme le Finder).
     private var totalColumnsWidth: CGFloat {
-        let nameW = model.width(for: .name) ?? max(nameColumnWidth, 150)
+        let nameW = model.width(for: .name) ?? autoNameWidth
         let others = model.columnOrder.filter { model.visibleColumns.contains($0) }
             .reduce(CGFloat(0)) { $0 + (model.width(for: $1) ?? 90) }
         return nameW + others
+    }
+    /// Recalcule la largeur « automatique » de Nom tant qu'elle n'a pas été redimensionnée à la main, à partir
+    /// de la largeur du panneau et de la somme des AUTRES colonnes visibles - mais seulement quand on nous
+    /// appelle (taille du panneau, colonnes affichées), jamais en réaction au redimensionnement d'une AUTRE
+    /// colonne. Avant, Nom se redimensionnait tout seul par simple mesure passive de ce qu'affichait le
+    /// `HStack` flexible : glisser SIZE grandissait bien SIZE, mais rognait la place de Nom d'exactement
+    /// autant, ce qui annulait presque le déplacement visible du bord sous la souris (elle semblait ne pas la
+    /// suivre). En figeant Nom entre deux appels explicites, grandir une colonne grandit maintenant vraiment
+    /// la largeur totale (défilement si besoin), sans toucher à Nom ni à rien avant elle - comme le Finder.
+    private func recomputeAutoNameWidth(_ panelWidth: CGFloat) {
+        guard model.columnWidths[.name] == nil else { return } // déjà fixée à la main, rien à recalculer
+        let others = model.columnOrder.filter { model.visibleColumns.contains($0) }
+            .reduce(CGFloat(0)) { $0 + (model.width(for: $1) ?? 90) }
+        // 11 = marges leading(4) + trailing(7) communes à l'en-tête et aux lignes (voir leur `.padding` plus bas).
+        autoNameWidth = max(150, panelWidth - columnsMenuWidth - 11 - others)
     }
     var body: some View {
         VStack(spacing: 0) {
@@ -322,7 +333,6 @@ struct ClipList: View {
                             // Nom - de largeur flexible dans l'en-tête comme dans les lignes - n'obtient pas le même espace
                             // disponible dans les deux cas, et les colonnes fixes qui la suivent dérivent par rapport à l'en-tête.
                             .padding(EdgeInsets(top: 5, leading: 4, bottom: 5, trailing: 7))
-                            .onPreferenceChange(NameColumnWidthKey.self) { nameColumnWidth = $0 }
                             Divider().overlay(Color(hex: 0x2E2E2E))
                         if model.clips.isEmpty && !model.scanning {
                             Text(L("empty.folder")).foregroundColor(Socle.subtle).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -373,6 +383,9 @@ struct ClipList: View {
                         .onPreferenceChange(ColumnsMenuWidthKey.self) { columnsMenuWidth = $0 }
                         .padding(EdgeInsets(top: 5, leading: 0, bottom: 0, trailing: 7))
                 }
+                .onAppear { recomputeAutoNameWidth(outerH.size.width) }
+                .onChange(of: outerH.size.width) { recomputeAutoNameWidth($0) }
+                .onChange(of: model.visibleColumns) { _ in recomputeAutoNameWidth(outerH.size.width) }
             }
             }
         }
@@ -461,7 +474,12 @@ struct ClipList: View {
     /// une action qui ne fait rien. Elle reste une cible de dépose valide pour les autres colonnes.
     /// Le bord droit porte un trait vertical visible qui sert aussi de poignée de redimensionnement.
     @ViewBuilder private func listHeaderCell(_ c: ListColumn) -> some View {
-        let w = model.width(for: c)
+        // Toujours concrète (jamais `nil`, même pour `name` non redimensionnée) : voir `recomputeAutoNameWidth`.
+        // Un `.frame(width:)` unique et stable, posé une bonne fois pour toutes, évite l'ancien va-et-vient
+        // entre `.frame(maxWidth: .infinity)` et `.frame(width:)` dont la moindre restructuration EN PLEIN
+        // glissement réinitialisait le geste de redimensionnement (largeur erratique) - plus de mesure de
+        // rendu posée en aval, plus de risque de se redessiner différemment pendant qu'on la glisse.
+        let w: CGFloat = model.width(for: c) ?? autoNameWidth
         ZStack(alignment: .trailing) {
             HStack(spacing: 3) {
                 Text(L(c.titleKey).uppercased()).font(.system(size: 10.5)).tracking(0.6).lineLimit(1)
@@ -469,12 +487,7 @@ struct ClipList: View {
             }
             .foregroundColor(model.sortColumn == c ? Socle.accentText : Socle.subtle)
             .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap)
-            .frame(maxWidth: w == nil ? .infinity : w, alignment: .leading).frame(width: w)
-            // Mesure en continu la largeur réelle de `name`, pour que la première poignée de glissement parte
-            // de là plutôt que d'une valeur arbitraire. Toujours posée (pas seulement tant que `w == nil`) :
-            // la retirer dès la colonne redimensionnée une fois changeait la forme de la vue EN PLEIN
-            // glissement, ce qui réinitialisait le geste et faisait sauter la largeur de façon erratique.
-            .background { if c == .name { GeometryReader { g in Color.clear.preference(key: NameColumnWidthKey.self, value: g.size.width) } } }
+            .frame(width: w, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { if model.sortColumn == c { model.sortAscending.toggle() } else { model.sortColumn = c; model.sortAscending = true } }
             .ifTrue(c != .name) { view in view.onDrag { NSItemProvider(object: c.rawValue as NSString) } }
@@ -483,7 +496,7 @@ struct ClipList: View {
                 // Comme le Finder : on dépose avant ou après la colonne visée selon la moitié de son en-tête
                 // où le pointeur lâche - sinon, glisser une colonne vers la droite la pose toujours un cran
                 // trop tôt (juste avant la cible, jamais après).
-                let dropAfter = location.x > (w ?? nameColumnWidth) / 2
+                let dropAfter = location.x > w / 2
                 _ = provider.loadObject(ofClass: NSString.self) { reading, _ in
                     guard let raw = reading as? String, let dragged = ListColumn(rawValue: raw) else { return }
                     DispatchQueue.main.async {
@@ -492,7 +505,7 @@ struct ClipList: View {
                 }
                 return true
             }
-            resizeHandle(c, fallback: c == .name ? nameColumnWidth : 90)
+            resizeHandle(c, fallback: c == .name ? autoNameWidth : 90)
         }
         .frame(height: headerCellHeight)
         .overlay(alignment: .trailing) { columnDivider }
@@ -557,15 +570,11 @@ struct ClipList: View {
         switch c {
         case .name:
             // Respecte une largeur fixée à la main (poignée de l'en-tête) comme les autres colonnes ; sinon
-            // flexible (`nil`) comme avant. Oublier ce cas ici - largeur toujours flexible - désynchronisait
-            // la ligne de son en-tête dès que `name` était redimensionnée : tout ce qui suit dérapait d'autant.
-            // La marge de fin (avant le `.frame`) réduit la place dont le texte dispose réellement, pas la
-            // largeur de la cellule elle-même : le trait de séparation reste pile sur la poignée de
-            // redimensionnement, seul le texte s'arrête un peu plus tôt pour ne pas le toucher.
+            // la largeur auto calculée par `recomputeAutoNameWidth` (voir ce commentaire pour le pourquoi :
+            // plus de mesure passive du rendu ici, pour ne jamais restructurer la vue en plein glissement).
             Text(clip.name).lineLimit(1).foregroundColor(Socle.textStrong)
                 .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap)
-                .frame(maxWidth: model.width(for: .name) == nil ? .infinity : model.width(for: .name), alignment: .leading)
-                .frame(width: model.width(for: .name))
+                .frame(width: model.width(for: .name) ?? autoNameWidth, alignment: .leading)
                 // Nom complet au survol, comme le Finder : utile surtout une fois la colonne tronquée, mais
                 // ne coûte rien à offrir aussi quand elle ne l'est pas.
                 .help(clip.name)
