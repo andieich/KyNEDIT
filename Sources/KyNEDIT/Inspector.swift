@@ -49,16 +49,7 @@ struct InspectorPanel: View {
         let m = model.metaFor(clip)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text(L("inspector.title").uppercased()).font(.system(size: 10.5)).tracking(0.8).foregroundColor(Socle.subtle)
-                    Spacer()
-                    // Repliable directement depuis le panneau (flèche vers la droite, le sens où il part) en plus
-                    // du bouton de la barre d'outils (voir ContentView, AppModel.showInspector) : celui-ci reste
-                    // le seul moyen de le faire réapparaître, rien ne reste à l'écran une fois replié.
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(Socle.subtle)
-                        .contentShape(Rectangle()).onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { model.showInspector = false } }
-                        .help(L("panel.inspector"))
-                }
+                Text(L("inspector.title").uppercased()).font(.system(size: 10.5)).tracking(0.8).foregroundColor(Socle.subtle)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(clip.name).font(.system(size: 13, weight: .semibold)).foregroundColor(Socle.textStrong).lineLimit(2)
                     if let i = model.selectedInfo, !formatInfo(i).isEmpty { Text(formatInfo(i)).font(.system(size: 11)).foregroundColor(Socle.subtle) }
@@ -155,6 +146,18 @@ struct InspectorPanel: View {
         // maxWidth, pas une largeur fixe : panneau indépendant (voir ContentView), redimensionnable à la
         // main via sa propre poignée HSplitView plutôt que calé sur une largeur devinée une fois pour toutes.
         .frame(maxWidth: .infinity).clipped().background(Socle.surface)
+        // Centrée verticalement sur le bord gauche (la poignée avec la grille), pas dans l'en-tête qui défile -
+        // reste donc au même endroit quel que soit le scroll, et répond à l'languette de réouverture à
+        // l'extrême droite de la fenêtre une fois replié (voir ContentView).
+        .overlay(alignment: .leading) {
+            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundColor(Socle.subtle)
+                .frame(width: 18, height: 44)
+                .background(Socle.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { model.showInspector = false } }
+                .help(L("panel.inspector"))
+                .offset(x: -9)
+        }
         .onAppear { noteText = m.note }
         .onChange(of: clip.path) { noteText = model.metaFor(clip).note; tagText = "" }
     }
