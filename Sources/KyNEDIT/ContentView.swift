@@ -311,9 +311,12 @@ struct ClipList: View {
                             LazyVStack(spacing: 0) {
                                 ForEach(model.clips) { c in
                                     HStack(spacing: 0) {
-                                        listRowCell(.name, c).overlay(alignment: .trailing) { columnDivider }
+                                        // Hauteur fixe sur chaque cellule, pas seulement sur la ligne : `label` est
+                                        // un HStack vide quand le clip n'a pas d'étiquette (aucune hauteur propre),
+                                        // ce qui faisait un trait de séparation tronqué/invisible sur ces lignes-là.
+                                        listRowCell(.name, c).frame(height: rowCellHeight).overlay(alignment: .trailing) { columnDivider }
                                         ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { col in
-                                            listRowCell(col, c).overlay(alignment: .trailing) { columnDivider }
+                                            listRowCell(col, c).frame(height: rowCellHeight).overlay(alignment: .trailing) { columnDivider }
                                         }
                                     }
                                     .font(.system(size: 12)).padding(EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 7))
@@ -395,6 +398,8 @@ struct ClipList: View {
     /// conteneur (potentiellement énorme, proposée par la ScrollView en dessous), ce qui gonflait tout l'en-
     /// tête ; c'est ce qui causait la colonne « beaucoup trop haute » remontée par l'utilisateur.
     private let headerCellHeight: CGFloat = 16
+    /// Même principe que `headerCellHeight`, pour les lignes (police 12 au lieu de 10.5 - un peu plus haute).
+    private let rowCellHeight: CGFloat = 16
 
     /// En-tête de colonne : clic pour trier (inverse l'ordre si déjà active), glisser le texte pour réordonner
     /// la colonne (comme le Finder, `name` comprise - elle reste toujours première, seule sa largeur bouge).
@@ -462,7 +467,12 @@ struct ClipList: View {
         let m = model.meta[clip.path]
         switch c {
         case .name:
-            Text(clip.name).lineLimit(1).foregroundColor(Socle.textStrong).frame(maxWidth: .infinity, alignment: .leading)
+            // Respecte une largeur fixée à la main (poignée de l'en-tête) comme les autres colonnes ; sinon
+            // flexible (`nil`) comme avant. Oublier ce cas ici - largeur toujours flexible - désynchronisait
+            // la ligne de son en-tête dès que `name` était redimensionnée : tout ce qui suit dérapait d'autant.
+            Text(clip.name).lineLimit(1).foregroundColor(Socle.textStrong)
+                .frame(maxWidth: model.width(for: .name) == nil ? .infinity : model.width(for: .name), alignment: .leading)
+                .frame(width: model.width(for: .name))
         case .kind:
             Text(L("kind.\(clip.kind == .video ? "video" : clip.kind == .audio ? "audio" : "image")") + " · " + clip.ext.uppercased())
                 .lineLimit(1).foregroundColor(Socle.muted).frame(width: model.width(for: c), alignment: .leading)
