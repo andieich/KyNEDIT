@@ -55,10 +55,11 @@ struct ContentView: View {
                 // cause, on empêche d'atteindre cette zone en limitant la largeur du panneau de dossiers à ce que
                 // la fenêtre ACTUELLE peut lui laisser sans y tomber — une marge en points (indépendante de l'écran
                 // et du facteur Retina), pas un nombre de pixels fixe pour une taille de fenêtre donnée.
-                // Marge ramenée de 1200 à 1100 (demande : le panneau butait trop tôt en usage normal) : ce chiffre
-                // n'était pas une limite dure mesurée au point près ("~1150-1200"), juste un essai prudent qui n'a
-                // plus été revérifié depuis - si le rognage du bord droit réapparaît, remonter cette valeur.
-                let safeRightSide: CGFloat = 1100
+                // Ramenée à 1100 un temps (le panneau butait trop tôt en usage normal), remontée à 1200 : le
+                // rognage est réapparu à 1100, confirmant que ~1150-1200 était bien la vraie zone à risque et
+                // pas seulement une marge prudente. Voir KyNEDITApp.swift pour une piste de correctif de fond
+                // (remplacer tout ce calcul par un vrai NSSplitView) plutôt que de continuer à ajuster ce nombre.
+                let safeRightSide: CGFloat = 1200
                 let sidebarMax = max(140, min(480, geo.size.width - safeRightSide))
                 let effectiveSidebarWidth = min(sidebarWidth, sidebarMax)
                 let inspectorWidth: CGFloat = model.selected != nil ? 6 + 270 : 0

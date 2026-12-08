@@ -13,11 +13,10 @@ struct KyNEDITApp: App {
                 // minWidth : 140 (largeur plancher du panneau de dossiers, voir ContentView) + 6 (poignée) + 1200
                 // (marge de sécurité contre le rognage AppKit, même commentaire) — sous ce total, même la poignée
                 // tirée à son minimum ne suffit plus à garder assez de place à droite, et le panneau du lecteur
-                // (même rangée que l'inspecteur) peut se faire rogner son bouton de fermeture. Ce « 1200 » n'a
-                // volontairement pas suivi la marge `safeRightSide` de ContentView (ramenée depuis à 1100) : garder
-                // ce plancher plus large ici n'est pas un problème (la fenêtre refuse juste de rétrécir un peu plus
-                // tôt), alors que le réduire à 1246 réintroduirait la zone à risque pile à la largeur minimale,
-                // jamais revérifiée.
+                // (même rangée que l'inspecteur) peut se faire rogner son bouton de fermeture. Essayé à 1100 :
+                // le rognage est réapparu en usage normal, donc remonté à 1200 des deux côtés - cette marge en
+                // points n'est manifestement pas qu'une précaution, voir le commentaire dans ContentView pour
+                // une piste de correctif de fond plutôt que de continuer à ajuster ce chiffre.
                 .frame(minWidth: 1346, maxWidth: .infinity, minHeight: 640, maxHeight: .infinity)
                 .preferredColorScheme(.dark)
         }
