@@ -48,20 +48,29 @@ struct PlayerPanel: View {
                         .font(.system(size: 11).monospacedDigit()).foregroundColor(Socle.subtle)
                 }
                 Timeline(model: p)
-                HStack(spacing: 8) {
-                    button(L("player.marker")) { p.addMarker() }
-                    button(L("player.subclip"), main: true) { p.addSubclip() }
-                    ViewMenu(model: model)
-                    if p.lutName != nil {
-                        Text(p.lutName!.count > 14 ? String(p.lutName!.prefix(14)) + "…" : p.lutName!)
-                            .font(.system(size: 11)).foregroundColor(Socle.subtle).lineLimit(1)
-                        Text(p.lutEnabled ? "●" : "○").font(.system(size: 13)).frame(width: 28, height: 28)
-                            .foregroundColor(p.lutEnabled ? Socle.accentText : Socle.subtle)
-                            .contentShape(Rectangle()).onTapGesture { p.toggleLUT() }
-                            .help(p.lutEnabled ? L("player.lut.on") : L("player.lut.off"))
+                // Défilement horizontal plutôt qu'un HStack nu : chaque bouton (dont les trois noms de
+                // montage, jamais tronqués - `button()` leur pose un `.fixedSize()`) refuse de rétrécir, donc
+                // toute la rangée réclame sa pleine largeur quoi qu'il arrive. Sans ceci, quand cette largeur
+                // dépasse ce que le panneau reçoit, rien n'arrête la rangée : le VStack parent (alignement
+                // central par défaut) grandit pour l'accueillir et déborde, centré, des deux côtés à la fois -
+                // c'était la vraie cause du rognage historique à gauche ET à droite (voir ContentView), pas un
+                // bug d'AppKit distinct. Ici, elle peut toujours rétrécir en devenant défilante, jamais le panneau.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        button(L("player.marker")) { p.addMarker() }
+                        button(L("player.subclip"), main: true) { p.addSubclip() }
+                        ViewMenu(model: model)
+                        if p.lutName != nil {
+                            Text(p.lutName!.count > 14 ? String(p.lutName!.prefix(14)) + "…" : p.lutName!)
+                                .font(.system(size: 11)).foregroundColor(Socle.subtle).lineLimit(1)
+                            Text(p.lutEnabled ? "●" : "○").font(.system(size: 13)).frame(width: 28, height: 28)
+                                .foregroundColor(p.lutEnabled ? Socle.accentText : Socle.subtle)
+                                .contentShape(Rectangle()).onTapGesture { p.toggleLUT() }
+                                .help(p.lutEnabled ? L("player.lut.on") : L("player.lut.off"))
+                        }
+                        Spacer(minLength: 4)
+                        ForEach(NLE.allCases, id: \.self) { n in button(n.title.uppercased()) { model.sendToNLE(n) }.help(L("exchange.hint")) }
                     }
-                    Spacer(minLength: 4)
-                    ForEach(NLE.allCases, id: \.self) { n in button(n.title.uppercased()) { model.sendToNLE(n) }.help(L("exchange.hint")) }
                 }
                 if let m = model.exchangeMessage {
                     HStack(spacing: 10) {
