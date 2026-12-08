@@ -47,6 +47,26 @@ struct InspectorPanel: View {
 
     var body: some View {
         let m = model.metaFor(clip)
+        HStack(spacing: 0) {
+            // Bande fixe (pas un calque par-dessus le contenu qui défile) pour la flèche de repli, à la
+            // Lightroom : marges franches des deux côtés assurées par la largeur de la bande elle-même,
+            // jamais mangées par le défilement comme l'aurait fait un overlay posé sur le ScrollView.
+            VStack {
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(Socle.subtle)
+                    .contentShape(Rectangle())
+                    .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { model.showInspector = false } }
+                    .help(L("panel.inspector"))
+                Spacer()
+            }.frame(width: 20)
+            inspectorContent(m)
+        }
+        .frame(maxWidth: .infinity).clipped().background(Socle.surface)
+        .onAppear { noteText = m.note }
+        .onChange(of: clip.path) { noteText = model.metaFor(clip).note; tagText = "" }
+    }
+
+    @ViewBuilder private func inspectorContent(_ m: ClipMeta) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(L("inspector.title").uppercased()).font(.system(size: 10.5)).tracking(0.8).foregroundColor(Socle.subtle)
@@ -145,21 +165,7 @@ struct InspectorPanel: View {
         }
         // maxWidth, pas une largeur fixe : panneau indépendant (voir ContentView), redimensionnable à la
         // main via sa propre poignée HSplitView plutôt que calé sur une largeur devinée une fois pour toutes.
-        .frame(maxWidth: .infinity).clipped().background(Socle.surface)
-        // Centrée verticalement sur le bord gauche (la poignée avec la grille), pas dans l'en-tête qui défile -
-        // reste donc au même endroit quel que soit le scroll, et répond à l'languette de réouverture à
-        // l'extrême droite de la fenêtre une fois replié (voir ContentView).
-        .overlay(alignment: .leading) {
-            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundColor(Socle.subtle)
-                .frame(width: 18, height: 44)
-                .background(Socle.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .contentShape(Rectangle())
-                .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { model.showInspector = false } }
-                .help(L("panel.inspector"))
-                .offset(x: -9)
-        }
-        .onAppear { noteText = m.note }
-        .onChange(of: clip.path) { noteText = model.metaFor(clip).note; tagText = "" }
+        .frame(maxWidth: .infinity)
     }
 
     private func row(_ k: String, _ v: String) -> some View {
