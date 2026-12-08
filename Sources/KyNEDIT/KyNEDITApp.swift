@@ -10,13 +10,11 @@ struct KyNEDITApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(model: model)
-                // minWidth : 140 (largeur plancher du panneau de dossiers, voir ContentView) + 6 (poignée) + 1200
-                // (marge de sécurité contre le rognage AppKit, même commentaire) — sous ce total, même la poignée
-                // tirée à son minimum ne suffit plus à garder assez de place à droite, et le panneau du lecteur
-                // (même rangée que l'inspecteur) peut se faire rogner son bouton de fermeture. Essayé à 1100 :
-                // le rognage est réapparu en usage normal, donc remonté à 1200 des deux côtés - cette marge en
-                // points n'est manifestement pas qu'une précaution, voir le commentaire dans ContentView pour
-                // une piste de correctif de fond plutôt que de continuer à ajuster ce chiffre.
+                // minWidth : 1346, un plancher confortable pour la barre d'onglets + panneau de dossiers + grille/
+                // liste + inspecteur ensemble, pas une valeur calculée. Avant le passage à un vrai NSSplitView
+                // (HSplitView, voir ContentView) ce nombre devait aussi couvrir une marge de sécurité contre un
+                // rognage AppKit du bord droit ; ce n'est plus le cas, mais on garde ce plancher tel quel - rien
+                // ne demande de le réduire, et le réduire reste un changement à part, pas testé ici.
                 .frame(minWidth: 1346, maxWidth: .infinity, minHeight: 640, maxHeight: .infinity)
                 .preferredColorScheme(.dark)
         }

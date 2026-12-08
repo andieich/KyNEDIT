@@ -7,8 +7,6 @@ enum Tab: CaseIterable { case explorer, atelier, convert, offload, exports, perf
 
 struct ContentView: View {
     @Bindable var model: AppModel
-    @State private var sidebarWidth: CGFloat = 220
-    @State private var sidebarDragStart: CGFloat?
     private var tab: Tab { get { model.tab } nonmutating set { model.tab = newValue } }
 
     var body: some View {
@@ -38,88 +36,53 @@ struct ContentView: View {
             else if tab == .convert { ConvertView(app: model) }
             else if tab == .offload { OffloadView(m: model.offload) }
             else if tab == .exports { ExportsView(queue: model.exports) }
-            else { GeometryReader { geo in
-                // Panneaux latéraux (dossiers, inspecteur) à largeur fixe ; seule la grille/liste du milieu
-                // s'adapte à l'espace réellement restant. Le bug d'origine : l'HStack ci-dessous, livré à
-                // lui-même, peut réclamer plus large que la fenêtre (le contenu de la grille ne se limite pas
-                // toujours spontanément à l'espace proposé) et déborder du bord droit — rognant l'inspecteur
-                // sans ellipse, comme si son texte était simplement coupé par le bord de la fenêtre (ce qu'il
-                // est). On impose donc explicitement la largeur de la grille (reste = fenêtre − panneaux fixes,
-                // jamais négatif) et on force toute la rangée à ne jamais dépasser geo.size, en points : aucun
-                // nombre de pixels fixe, donc valable quel que soit l'écran ou le facteur d'échelle Retina.
-                // Bug d'AppKit distinct, non résolu en profondeur malgré de nombreux essais : quand l'espace à
-                // droite du panneau de dossiers (grille + inspecteur, "reste") descend sous ~1150-1200 pt, le bord
-                // droit du contenu peut être rogné par la fenêtre elle-même (pas par notre mise en page SwiftUI,
-                // qui reste correcte — vérifié : même en bornant explicitement chaque largeur et en forçant un vrai
-                // passage de mise en page AppKit, le rognage persiste). En l'absence d'un correctif propre à la
-                // cause, on empêche d'atteindre cette zone en limitant la largeur du panneau de dossiers à ce que
-                // la fenêtre ACTUELLE peut lui laisser sans y tomber — une marge en points (indépendante de l'écran
-                // et du facteur Retina), pas un nombre de pixels fixe pour une taille de fenêtre donnée.
-                // Ramenée à 1100 un temps (le panneau butait trop tôt en usage normal), remontée à 1200 : le
-                // rognage est réapparu à 1100, confirmant que ~1150-1200 était bien la vraie zone à risque et
-                // pas seulement une marge prudente. Voir KyNEDITApp.swift pour une piste de correctif de fond
-                // (remplacer tout ce calcul par un vrai NSSplitView) plutôt que de continuer à ajuster ce nombre.
-                let safeRightSide: CGFloat = 1200
-                let sidebarMax = max(140, min(480, geo.size.width - safeRightSide))
-                let effectiveSidebarWidth = min(sidebarWidth, sidebarMax)
-                let inspectorWidth: CGFloat = model.selected != nil ? 6 + 270 : 0
-                let clipListWidth = max(0, geo.size.width - effectiveSidebarWidth - 6 - inspectorWidth)
-                HStack(spacing: 0) {
-                    // .id : force AppKit à reconstruire entièrement la ScrollView (pas seulement la repositionner) quand
-                    // l'inspecteur/lecteur apparaît ou disparaît — seul moyen fiable trouvé contre le bug de rognage
-                    // (voir commentaire sur Sidebar) ; sans effet de bord car l'état (dossier déployé, etc.) vit dans
-                    // les FolderTreeNode du modèle, pas dans la vue.
-                    Sidebar(model: model).frame(width: effectiveSidebarWidth).clipped().id(model.selected == nil)
-                    // Poignée de redimensionnement : fait varier la largeur du panneau de dossiers par rapport au reste.
-                    Divider().overlay(Socle.border)
-                        .frame(width: 6).contentShape(Rectangle())
-                        .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                        .gesture(DragGesture(minimumDistance: 1)
-                            .onChanged { g in
-                                // Part de la largeur RÉELLEMENT affichée (`effectiveSidebarWidth`), pas de la valeur
-                                // mémorisée brute : si la fenêtre avait rétréci entre-temps (donc `sidebarMax` aussi),
-                                // cette dernière restait plus grande que ce qui était à l'écran, ce qui coinçait tout
-                                // agrandissement ultérieur - glisser vers la droite ne faisait plus rien tant que la
-                                // valeur mémorisée n'était pas redescendue sous le plafond courant, comme s'il n'était
-                                // plus possible que de rétrécir. Le plafond mémorisé reste la borne absolue (480),
-                                // pas `sidebarMax` : la préférence de l'utilisateur est ainsi conservée telle quelle et
-                                // réapparaît d'elle-même si la fenêtre s'élargit à nouveau, sans qu'il doive re-glisser.
-                                if sidebarDragStart == nil { sidebarDragStart = effectiveSidebarWidth }
-                                sidebarWidth = min(max(140, (sidebarDragStart ?? effectiveSidebarWidth) + g.translation.width), 480)
+            else {
+                // Vrai NSSplitView (HSplitView) plutôt qu'un calcul maison de largeurs à partir d'un seul
+                // GeometryReader posé sur toute la fenêtre : c'était la cause du bug de rognage à droite, jamais
+                // résolu malgré plusieurs marges de sécurité devinées (1200, puis 1100 - revenu en arrière, voir
+                // l'historique Git) - `geo.size.width`, lu côté SwiftUI, pouvait par moments ne plus correspondre
+                // à ce qu'AppKit affichait réellement, un décalage qu'aucune marge ne couvrait de façon fiable.
+                // Ici, c'est AppKit lui-même qui possède la position du séparateur et la fait vivre, nativement
+                // synchronisée à la vraie largeur de fenêtre : plus de calcul à refaire à la main, plus de marge
+                // à deviner - et le glisser du séparateur est aussi, de fait, celui du Finder (NSSplitView).
+                HSplitView {
+                    Sidebar(model: model)
+                        .frame(minWidth: 140, idealWidth: 220, maxWidth: 480)
+                    // Seul ce côté (grille/liste + inspecteur + lecteur) a besoin de sa largeur réelle - pour la
+                    // colonne Nom de la liste (`ClipList.availableWidth`) et la grille (`model.gridWidth`) - d'où
+                    // son propre GeometryReader, détaché du panneau de dossiers : il ne mesure plus que ce que
+                    // HSplitView lui laisse réellement, jamais la largeur totale de la fenêtre moins une marge.
+                    GeometryReader { geo in
+                        // L'inspecteur garde une largeur fixe, jamais redimensionnable à la main ; seule la
+                        // grille/liste cède la place qu'il faut - elle peut toujours rétrécir jusqu'à 0 plutôt
+                        // que déborder (voir son .clipped() plus bas).
+                        let inspectorWidth: CGFloat = model.selected != nil ? 6 + 270 : 0
+                        let clipListWidth = max(0, geo.size.width - inspectorWidth)
+                        VStack(spacing: 0) {
+                            HStack(spacing: 0) {
+                                Group {
+                                    if model.root == nil { EmptyState(model: model) } else { ClipList(model: model, availableWidth: clipListWidth) }
+                                }.id(model.selected == nil)
+                                .frame(width: clipListWidth).clipped()
+                                // Largeur réelle de la grille (pour que haut/bas en vue grille sautent d'une vraie
+                                // rangée, voir ClipGridLayout.columns) : déjà calculée ci-dessus, juste transmise au modèle.
+                                .onAppear { model.gridWidth = clipListWidth }
+                                .onChange(of: clipListWidth) { _, w in model.gridWidth = w }
+                                if let sel = model.selected {
+                                    Divider().overlay(Socle.border)
+                                    InspectorPanel(model: model, clip: sel)
+                                }
                             }
-                            .onEnded { _ in sidebarDragStart = nil; model.layoutToken += 1 })
-                    VStack(spacing: 0) {
-                        HStack(spacing: 0) {
-                            Group {
-                                if model.root == nil { EmptyState(model: model) } else { ClipList(model: model, availableWidth: clipListWidth) }
-                            }.id(model.selected == nil)
-                            .frame(width: clipListWidth).clipped()
-                            // Largeur réelle de la grille (pour que haut/bas en vue grille sautent d'une vraie
-                            // rangée, voir ClipGridLayout.columns) : déjà calculée ci-dessus, juste transmise au modèle.
-                            .onAppear { model.gridWidth = clipListWidth }
-                            .onChange(of: clipListWidth) { _, w in model.gridWidth = w }
-                            if let sel = model.selected {
+                            if model.selected != nil {
                                 Divider().overlay(Socle.border)
-                                InspectorPanel(model: model, clip: sel)
+                                PlayerPanel(model: model)
                             }
                         }
-                        if model.selected != nil {
-                            Divider().overlay(Socle.border)
-                            PlayerPanel(model: model)
-                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Socle.bg)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Socle.bg)
                 }
-                // Filet de sécurité : même si un calcul ci-dessus s'avérait de quelques points trop large, toute la
-                // rangée reste bornée à la taille réellement disponible plutôt que de déborder de la fenêtre.
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
-                .clipped()
-                // Après un cycle plein écran (ou un redimensionnement de la poignée), on a vu le panneau de dossiers
-                // et l'inspecteur se rogner sur un bord lors d'un redimensionnement SUIVANT, même après le léger
-                // remuement de la fenêtre ci-dessus : seule la reconstruction complète de tout ce sous-arbre (pas
-                // seulement de ses deux panneaux latéraux) s'est montrée fiable pour repartir d'une mise en page saine.
-                .id(model.layoutToken)
-            } }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .background(Socle.bg)
         .ignoresSafeArea(.container, edges: .top)
@@ -141,12 +104,11 @@ struct ContentView: View {
             if let p = ProcessInfo.processInfo.environment["KYNEDIT_OPEN"] { model.open(URL(fileURLWithPath: p)) }
         }
         // Filet complémentaire, pour d'autres accrocs ponctuels d'AppKit après un changement de forme du contenu
-        // (indépendant du rognage ci-dessus, qui est maintenant évité en amont par sidebarMax) : on force un vrai
-        // passage de mise en page + affichage sur la vue de contenu, idempotent donc sans risque à chaque
-        // changement, avec un court délai qu'on relance à chaque nouveau changement — un seul passage après que
-        // les changements (y compris un glisser continu) se sont arrêtés.
+        // (indépendant du rognage historique du panneau de dossiers, qui passe maintenant par un vrai NSSplitView -
+        // voir plus haut) : on force un vrai passage de mise en page + affichage sur la vue de contenu, idempotent
+        // donc sans risque à chaque changement, avec un court délai qu'on relance à chaque nouveau changement —
+        // un seul passage après que les changements se sont arrêtés.
         .onChange(of: model.selected) { _, _ in scheduleNudge() }
-        .onChange(of: sidebarWidth) { _, _ in scheduleNudge() }
     }
 
     @State private var nudgeWorkItem: DispatchWorkItem?
