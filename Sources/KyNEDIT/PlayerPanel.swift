@@ -84,7 +84,12 @@ struct PlayerPanel: View {
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(height: 300).background(Socle.surface)
+        // maxWidth: la rangée vidéo+infos n'a elle-même aucun enfant flexible pour la forcer à s'étirer -
+        // elle ne demandait jusqu'ici sa pleine largeur que parce que la mise en page d'origine, plus haut,
+        // imposait une largeur exacte à tout le sous-arbre ; devenue inutile avec HSplitView (voir
+        // ContentView), elle laissait ce panneau se figer à sa largeur d'origine lors d'un agrandissement de
+        // la fenêtre - visible seulement une fois la fenêtre nettement plus large que son contenu.
+        .frame(maxWidth: .infinity, minHeight: 300, maxHeight: 300).background(Socle.surface)
     }
 
     @ViewBuilder private func list(_ title: String, _ rows: [(Int64, String, () -> Void, () -> Void)]) -> some View {
