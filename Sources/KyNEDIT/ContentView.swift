@@ -272,7 +272,7 @@ struct ClipList: View {
             ZStack(alignment: .trailing) {
                 HStack(spacing: 0) {
                     listHeaderCell(.name)
-                    ForEach(ListColumn.allCases.filter { $0 != .name && model.visibleColumns.contains($0) }) { c in listHeaderCell(c) }
+                    ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { c in listHeaderCell(c) }
                 }
                 columnsMenu
             }
@@ -297,8 +297,10 @@ struct ClipList: View {
                             LazyVStack(spacing: 0) {
                                 ForEach(model.clips) { c in
                                     HStack(spacing: 0) {
-                                        listRowCell(.name, c)
-                                        ForEach(ListColumn.allCases.filter { $0 != .name && model.visibleColumns.contains($0) }) { col in listRowCell(col, c) }
+                                        listRowCell(.name, c).overlay(alignment: .trailing) { columnDivider }
+                                        ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { col in
+                                            listRowCell(col, c).overlay(alignment: .trailing) { columnDivider }
+                                        }
                                     }
                                     .font(.system(size: 12)).padding(EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 7))
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -374,8 +376,9 @@ struct ClipList: View {
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
     }
 
-    /// En-tête de colonne cliquable : trie sur cette colonne, ou inverse l'ordre si elle est déjà active. Le
-    /// bord droit porte une poignée de redimensionnement (sauf pour `name`, de largeur toujours flexible).
+    /// En-tête de colonne : clic pour trier (inverse l'ordre si déjà active), glisser le texte pour réordonner
+    /// la colonne (comme le Finder - sauf `name`, toujours première). Le bord droit porte, pour toute colonne
+    /// sauf `name`, un trait vertical visible qui sert aussi de poignée de redimensionnement.
     @ViewBuilder private func listHeaderCell(_ c: ListColumn) -> some View {
         let w = model.width(for: c)
         ZStack(alignment: .trailing) {
@@ -387,14 +390,33 @@ struct ClipList: View {
             .frame(maxWidth: w == nil ? .infinity : w, alignment: .leading).frame(width: w)
             .contentShape(Rectangle())
             .onTapGesture { if model.sortColumn == c { model.sortAscending.toggle() } else { model.sortColumn = c; model.sortAscending = true } }
+            // onDrag sur `name` ne fait rien au dépôt (moveColumn refuse de la déplacer) : pas besoin de
+            // conditionner l'attache elle-même, plus simple que deux branches de vue.
+            .onDrag { NSItemProvider(object: c.rawValue as NSString) }
+            .onDrop(of: [.text], isTargeted: nil) { providers in
+                guard let provider = providers.first else { return false }
+                _ = provider.loadObject(ofClass: NSString.self) { reading, _ in
+                    guard let raw = reading as? String, let dragged = ListColumn(rawValue: raw) else { return }
+                    DispatchQueue.main.async { model.moveColumn(dragged, before: c) }
+                }
+                return true
+            }
             if c != .name { resizeHandle(c) }
         }
+        .overlay(alignment: .trailing) { columnDivider }
     }
 
-    /// Poignée invisible de 7 pt sur le bord droit d'une colonne : son glissement en ajuste la largeur. Posée
-    /// au-dessus du texte de l'en-tête (ZStack), elle intercepte le geste avant le clic de tri en dessous.
+    /// Trait vertical visible (1pt) sur le bord droit d'une colonne, comme les lignes de séparation du Finder
+    /// en vue liste ; purement visuel dans les lignes, posé sous la poignée de redimensionnement dans l'en-tête.
+    private var columnDivider: some View { Rectangle().fill(Socle.border).frame(width: 1) }
+
+    /// Poignée de 10 pt sur le bord droit d'une colonne (centrée sur le trait visible) : son glissement en
+    /// ajuste la largeur. Posée au-dessus du texte de l'en-tête (ZStack), elle intercepte le geste avant le
+    /// clic de tri en dessous. Curseur de redimensionnement au survol : sans lui, rien ne signale que cette
+    /// bande fine est prenable, ce qui la rendait quasi impossible à trouver à la souris même geste correct.
     private func resizeHandle(_ c: ListColumn) -> some View {
-        Rectangle().fill(Color.clear).frame(width: 7).contentShape(Rectangle())
+        Rectangle().fill(Color.clear).frame(width: 10).contentShape(Rectangle())
+            .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
             .gesture(DragGesture(minimumDistance: 1)
                 .onChanged { v in
                     let base = dragStartWidths[c] ?? (model.width(for: c) ?? 90)

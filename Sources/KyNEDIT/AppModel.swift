@@ -46,6 +46,25 @@ final class AppModel {
         guard let raw = UserDefaults.standard.array(forKey: "visibleColumns") as? [String] else { return [.kind, .size, .date] }
         return Set(raw.compactMap(ListColumn.init(rawValue:)))
     }
+    /// Ordre des colonnes de la vue liste (persisté), glissées par leur en-tête comme dans le Finder ; `name`
+    /// n'y figure jamais, elle est toujours première. Une colonne jamais vue dans les réglages sauvegardés
+    /// (ajoutée depuis) s'ajoute à la fin, dans l'ordre déclaré par `ListColumn`.
+    var columnOrder: [ListColumn] = AppModel.loadColumnOrder() { didSet { UserDefaults.standard.set(columnOrder.map { $0.rawValue }, forKey: "columnOrder") } }
+    private static func loadColumnOrder() -> [ListColumn] {
+        let all = ListColumn.allCases.filter { $0 != .name }
+        guard let raw = UserDefaults.standard.array(forKey: "columnOrder") as? [String] else { return all }
+        let saved = raw.compactMap(ListColumn.init(rawValue:)).filter { $0 != .name }
+        return saved + all.filter { !saved.contains($0) }
+    }
+    /// Déplace `c` juste avant `target` dans l'ordre des colonnes (glisser-déposer de l'en-tête, comme le
+    /// Finder) ; `name` n'est pas dans `columnOrder`, donc la déplacer elle-même ne fait rien (pas trouvée,
+    /// le guard échoue), et la déposer sur elle la place en tête (plutôt qu'en fin, par défaut de `firstIndex`).
+    func moveColumn(_ c: ListColumn, before target: ListColumn) {
+        guard c != target, let from = columnOrder.firstIndex(of: c) else { return }
+        columnOrder.remove(at: from)
+        let to = target == .name ? 0 : (columnOrder.firstIndex(of: target) ?? columnOrder.count)
+        columnOrder.insert(c, at: to)
+    }
     /// Largeurs de colonnes de la vue liste, réglables à la souris (persistées) ; `name` n'y figure jamais,
     /// elle occupe toujours l'espace restant. La largeur par défaut de `rating` (110) est volontairement
     /// généreuse : à 100 ou moins, les 5 étoiles passaient sur deux lignes dans la cellule.
