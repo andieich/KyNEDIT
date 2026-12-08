@@ -143,7 +143,9 @@ struct InspectorPanel: View {
                 }
             }.padding(16)
         }
-        .frame(width: 270).clipped().background(Socle.surface)
+        // maxWidth, pas une largeur fixe : panneau indépendant (voir ContentView), redimensionnable à la
+        // main via sa propre poignée HSplitView plutôt que calé sur une largeur devinée une fois pour toutes.
+        .frame(maxWidth: .infinity).clipped().background(Socle.surface)
         .onAppear { noteText = m.note }
         .onChange(of: clip.path) { noteText = model.metaFor(clip).note; tagText = "" }
     }

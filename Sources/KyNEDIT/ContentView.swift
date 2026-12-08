@@ -37,51 +37,48 @@ struct ContentView: View {
             else if tab == .offload { OffloadView(m: model.offload) }
             else if tab == .exports { ExportsView(queue: model.exports) }
             else {
-                // Vrai NSSplitView (HSplitView) plutôt qu'un calcul maison de largeurs à partir d'un seul
-                // GeometryReader posé sur toute la fenêtre : c'était la cause du bug de rognage à droite, jamais
-                // résolu malgré plusieurs marges de sécurité devinées (1200, puis 1100 - revenu en arrière, voir
-                // l'historique Git) - `geo.size.width`, lu côté SwiftUI, pouvait par moments ne plus correspondre
-                // à ce qu'AppKit affichait réellement, un décalage qu'aucune marge ne couvrait de façon fiable.
-                // Ici, c'est AppKit lui-même qui possède la position du séparateur et la fait vivre, nativement
-                // synchronisée à la vraie largeur de fenêtre : plus de calcul à refaire à la main, plus de marge
-                // à deviner - et le glisser du séparateur est aussi, de fait, celui du Finder (NSSplitView).
+                // Quatre panneaux indépendants (dossiers, grille/liste, inspecteur, lecteur), chacun avec sa
+                // propre poignée NSSplitView plutôt qu'un seul calcul de largeur/hauteur partagé pour tout le
+                // côté droit : c'était la cause du bug de rognage historique (voir git log) - `geo.size`, lu
+                // côté SwiftUI à partir d'un seul GeometryReader couvrant tout, pouvait par moments ne plus
+                // correspondre à ce qu'AppKit affichait réellement pour une partie de cette zone, un décalage
+                // qu'aucune marge devinée ne couvrait de façon fiable. Ici, c'est AppKit lui-même qui possède
+                // la position de chaque séparateur et la fait vivre, nativement synchronisée à la vraie taille
+                // de son propre panneau - et chaque glisser est, de fait, celui du Finder (NSSplitView).
                 HSplitView {
                     Sidebar(model: model)
                         .frame(minWidth: 140, idealWidth: 220, maxWidth: 480)
-                    // Seul ce côté (grille/liste + inspecteur + lecteur) a besoin de sa largeur réelle - pour la
-                    // colonne Nom de la liste (`ClipList.availableWidth`) et la grille (`model.gridWidth`) - d'où
-                    // son propre GeometryReader, détaché du panneau de dossiers : il ne mesure plus que ce que
-                    // HSplitView lui laisse réellement, jamais la largeur totale de la fenêtre moins une marge.
-                    GeometryReader { geo in
-                        // L'inspecteur garde une largeur fixe, jamais redimensionnable à la main ; seule la
-                        // grille/liste cède la place qu'il faut - elle peut toujours rétrécir jusqu'à 0 plutôt
-                        // que déborder (voir son .clipped() plus bas).
-                        let inspectorWidth: CGFloat = model.selected != nil ? 6 + 270 : 0
-                        let clipListWidth = max(0, geo.size.width - inspectorWidth)
-                        VStack(spacing: 0) {
-                            HStack(spacing: 0) {
+                    VSplitView {
+                        HSplitView {
+                            // Seul panneau sans plafond de largeur : lui seul absorbe un agrandissement ou un
+                            // rétrécissement de la fenêtre, jamais le panneau de dossiers ni l'inspecteur -
+                            // il peut toujours rétrécir jusqu'à son plancher plutôt que déborder (.clipped()).
+                            GeometryReader { geo in
                                 Group {
-                                    if model.root == nil { EmptyState(model: model) } else { ClipList(model: model, availableWidth: clipListWidth) }
+                                    if model.root == nil { EmptyState(model: model) } else { ClipList(model: model, availableWidth: geo.size.width) }
                                 }.id(model.selected == nil)
-                                .frame(width: clipListWidth).clipped()
-                                // Largeur réelle de la grille (pour que haut/bas en vue grille sautent d'une vraie
-                                // rangée, voir ClipGridLayout.columns) : déjà calculée ci-dessus, juste transmise au modèle.
-                                .onAppear { model.gridWidth = clipListWidth }
-                                .onChange(of: clipListWidth) { _, w in model.gridWidth = w }
-                                if let sel = model.selected {
-                                    Divider().overlay(Socle.border)
-                                    InspectorPanel(model: model, clip: sel)
-                                }
+                                // Largeur réelle de la grille (pour que haut/bas en vue grille sautent d'une
+                                // vraie rangée, voir ClipGridLayout.columns) : son propre panneau la donne
+                                // directement, plus besoin de soustraire la largeur d'un panneau voisin.
+                                .onAppear { model.gridWidth = geo.size.width }
+                                .onChange(of: geo.size.width) { _, w in model.gridWidth = w }
                             }
-                            if model.selected != nil {
-                                Divider().overlay(Socle.border)
-                                PlayerPanel(model: model)
+                            .clipped()
+                            .frame(minWidth: 300, maxWidth: .infinity)
+                            if let sel = model.selected {
+                                InspectorPanel(model: model, clip: sel)
+                                    .frame(minWidth: 220, idealWidth: 276, maxWidth: 420)
                             }
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Socle.bg)
+                        .frame(minHeight: 200, maxHeight: .infinity)
+                        if model.selected != nil {
+                            PlayerPanel(model: model)
+                                .frame(minHeight: 220, idealHeight: 300, maxHeight: .infinity)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Socle.bg)
             }
         }
         .background(Socle.bg)

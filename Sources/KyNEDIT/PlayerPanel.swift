@@ -89,7 +89,10 @@ struct PlayerPanel: View {
         // imposait une largeur exacte à tout le sous-arbre ; devenue inutile avec HSplitView (voir
         // ContentView), elle laissait ce panneau se figer à sa largeur d'origine lors d'un agrandissement de
         // la fenêtre - visible seulement une fois la fenêtre nettement plus large que son contenu.
-        .frame(maxWidth: .infinity, minHeight: 300, maxHeight: 300).background(Socle.surface)
+        // minHeight/maxHeight : panneau indépendant maintenant (voir ContentView), avec sa propre poignée
+        // VSplitView au-dessus de lui - une plage plutôt qu'une hauteur fixe pour que ce glisser fasse
+        // réellement quelque chose.
+        .frame(maxWidth: .infinity, minHeight: 220, maxHeight: .infinity).background(Socle.surface)
     }
 
     @ViewBuilder private func list(_ title: String, _ rows: [(Int64, String, () -> Void, () -> Void)]) -> some View {
