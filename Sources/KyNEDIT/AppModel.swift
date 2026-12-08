@@ -65,6 +65,15 @@ final class AppModel {
         let to = target == .name ? 0 : (columnOrder.firstIndex(of: target) ?? columnOrder.count)
         columnOrder.insert(c, at: to)
     }
+    /// Variante « juste après » : dépose à droite de la moitié de l'en-tête visé plutôt qu'à gauche, comme le
+    /// Finder qui décide avant/après selon où le pointeur lâche la colonne dans l'en-tête cible. Déposer après
+    /// `name` revient à déposer avant : il n'y a rien d'autre avant le début de `columnOrder`.
+    func moveColumn(_ c: ListColumn, after target: ListColumn) {
+        guard c != target, let from = columnOrder.firstIndex(of: c) else { return }
+        columnOrder.remove(at: from)
+        let to = target == .name ? 0 : ((columnOrder.firstIndex(of: target).map { $0 + 1 }) ?? columnOrder.count)
+        columnOrder.insert(c, at: to)
+    }
     /// Largeurs de colonnes de la vue liste, réglables à la souris (persistées) ; `name` n'y figure jamais,
     /// elle occupe toujours l'espace restant. La largeur par défaut de `rating` (110) est volontairement
     /// généreuse : à 100 ou moins, les 5 étoiles passaient sur deux lignes dans la cellule.
@@ -72,7 +81,9 @@ final class AppModel {
     private static func defaultColumnWidth(_ c: ListColumn) -> CGFloat {
         switch c { case .name: 0; case .kind: 90; case .size: 90; case .date: 130; case .rating: 110; case .label: 60; case .tags: 160 }
     }
-    func width(for c: ListColumn) -> CGFloat? { c == .name ? nil : (columnWidths[c] ?? AppModel.defaultColumnWidth(c)) }
+    /// `nil` pour `name` tant qu'elle n'a jamais été redimensionnée à la main : elle remplit alors l'espace
+    /// restant (largeur flexible). Une fois glissée une fois, elle se fige comme les autres colonnes.
+    func width(for c: ListColumn) -> CGFloat? { c == .name ? columnWidths[.name] : (columnWidths[c] ?? AppModel.defaultColumnWidth(c)) }
     func setWidth(_ c: ListColumn, _ w: CGFloat) { columnWidths[c] = max(40, w) }
     private static func loadColumnWidths() -> [ListColumn: CGFloat] {
         guard let raw = UserDefaults.standard.dictionary(forKey: "columnWidths") as? [String: Double] else { return [:] }
