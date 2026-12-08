@@ -49,7 +49,16 @@ struct InspectorPanel: View {
         let m = model.metaFor(clip)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(L("inspector.title").uppercased()).font(.system(size: 10.5)).tracking(0.8).foregroundColor(Socle.subtle)
+                HStack {
+                    Text(L("inspector.title").uppercased()).font(.system(size: 10.5)).tracking(0.8).foregroundColor(Socle.subtle)
+                    Spacer()
+                    // Repliable directement depuis le panneau (flèche vers la droite, le sens où il part) en plus
+                    // du bouton de la barre d'outils (voir ContentView, AppModel.showInspector) : celui-ci reste
+                    // le seul moyen de le faire réapparaître, rien ne reste à l'écran une fois replié.
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(Socle.subtle)
+                        .contentShape(Rectangle()).onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { model.showInspector = false } }
+                        .help(L("panel.inspector"))
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(clip.name).font(.system(size: 13, weight: .semibold)).foregroundColor(Socle.textStrong).lineLimit(2)
                     if let i = model.selectedInfo, !formatInfo(i).isEmpty { Text(formatInfo(i)).font(.system(size: 11)).foregroundColor(Socle.subtle) }
