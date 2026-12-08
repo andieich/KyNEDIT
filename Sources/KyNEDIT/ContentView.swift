@@ -330,6 +330,7 @@ struct ClipList: View {
                             listHeaderCell(.name)
                             ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { c in listHeaderCell(c) }
                         }
+                        .overlay(alignment: .topLeading) { resizeHandles }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         // Mêmes marges que chaque ligne (EdgeInsets leading 4/trailing 7 plus bas) : sinon, la colonne
                         // Nom - de largeur flexible dans l'en-tête comme dans les lignes - n'obtient pas le même espace
@@ -472,7 +473,8 @@ struct ClipList: View {
     /// la colonne - sauf `name`, qui comme dans le Finder reste toujours première et ne peut pas être
     /// déplacée (seule sa largeur bouge) ; elle n'a donc pas de poignée de glissement, pour ne pas suggérer
     /// une action qui ne fait rien. Elle reste une cible de dépose valide pour les autres colonnes.
-    /// Le bord droit porte un trait vertical visible qui sert aussi de poignée de redimensionnement.
+    /// Le bord droit porte un trait vertical visible ; la poignée de redimensionnement elle-même est posée à
+    /// part, par `resizeHandles`, voir son commentaire.
     @ViewBuilder private func listHeaderCell(_ c: ListColumn) -> some View {
         // Toujours concrète (jamais `nil`, même pour `name` non redimensionnée) : voir `recomputeAutoNameWidth`.
         // Un `.frame(width:)` unique et stable, posé une bonne fois pour toutes, évite l'ancien va-et-vient
@@ -480,34 +482,30 @@ struct ClipList: View {
         // glissement réinitialisait le geste de redimensionnement (largeur erratique) - plus de mesure de
         // rendu posée en aval, plus de risque de se redessiner différemment pendant qu'on la glisse.
         let w: CGFloat = model.width(for: c) ?? autoNameWidth
-        ZStack(alignment: .trailing) {
-            HStack(spacing: 3) {
-                Text(L(c.titleKey).uppercased()).font(.system(size: 10.5)).tracking(0.6).lineLimit(1)
-                if model.sortColumn == c { Text(model.sortAscending ? "▲" : "▼").font(.system(size: 7)) }
-            }
-            .foregroundColor(model.sortColumn == c ? Socle.accentText : Socle.subtle)
-            .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap)
-            .frame(width: w, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { if model.sortColumn == c { model.sortAscending.toggle() } else { model.sortColumn = c; model.sortAscending = true } }
-            .ifTrue(c != .name) { view in view.onDrag { NSItemProvider(object: c.rawValue as NSString) } }
-            .onDrop(of: [.text], isTargeted: nil) { providers, location in
-                guard let provider = providers.first else { return false }
-                // Comme le Finder : on dépose avant ou après la colonne visée selon la moitié de son en-tête
-                // où le pointeur lâche - sinon, glisser une colonne vers la droite la pose toujours un cran
-                // trop tôt (juste avant la cible, jamais après).
-                let dropAfter = location.x > w / 2
-                _ = provider.loadObject(ofClass: NSString.self) { reading, _ in
-                    guard let raw = reading as? String, let dragged = ListColumn(rawValue: raw) else { return }
-                    DispatchQueue.main.async {
-                        if dropAfter { model.moveColumn(dragged, after: c) } else { model.moveColumn(dragged, before: c) }
-                    }
-                }
-                return true
-            }
-            resizeHandle(c, fallback: c == .name ? autoNameWidth : 90)
+        HStack(spacing: 3) {
+            Text(L(c.titleKey).uppercased()).font(.system(size: 10.5)).tracking(0.6).lineLimit(1)
+            if model.sortColumn == c { Text(model.sortAscending ? "▲" : "▼").font(.system(size: 7)) }
         }
-        .frame(height: headerCellHeight)
+        .foregroundColor(model.sortColumn == c ? Socle.accentText : Socle.subtle)
+        .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap)
+        .frame(width: w, height: headerCellHeight, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { if model.sortColumn == c { model.sortAscending.toggle() } else { model.sortColumn = c; model.sortAscending = true } }
+        .ifTrue(c != .name) { view in view.onDrag { NSItemProvider(object: c.rawValue as NSString) } }
+        .onDrop(of: [.text], isTargeted: nil) { providers, location in
+            guard let provider = providers.first else { return false }
+            // Comme le Finder : on dépose avant ou après la colonne visée selon la moitié de son en-tête
+            // où le pointeur lâche - sinon, glisser une colonne vers la droite la pose toujours un cran
+            // trop tôt (juste avant la cible, jamais après).
+            let dropAfter = location.x > w / 2
+            _ = provider.loadObject(ofClass: NSString.self) { reading, _ in
+                guard let raw = reading as? String, let dragged = ListColumn(rawValue: raw) else { return }
+                DispatchQueue.main.async {
+                    if dropAfter { model.moveColumn(dragged, after: c) } else { model.moveColumn(dragged, before: c) }
+                }
+            }
+            return true
+        }
         .overlay(alignment: .trailing) { columnDivider }
     }
 
@@ -518,10 +516,34 @@ struct ClipList: View {
     // anti-aliasé sur deux pixels à faible opacité chacun - quasi invisible. Un peu plus large tolère ce flou.
     private var columnDivider: some View { Rectangle().fill(Socle.columnDivider).frame(width: 1.5) }
 
-    /// Poignée de 10 pt sur le bord droit d'une colonne (centrée sur le trait visible) : son glissement en
-    /// ajuste la largeur. Posée au-dessus du texte de l'en-tête (ZStack), elle intercepte le geste avant le
-    /// clic de tri en dessous. Curseur de redimensionnement au survol : sans lui, rien ne signale que cette
-    /// bande fine est prenable, ce qui la rendait quasi impossible à trouver à la souris même geste correct.
+    /// Bord droit (cumulé) de chaque colonne visible, Nom comprise, dans l'ordre où elles sont dessinées -
+    /// sert à poser chaque poignée de redimensionnement pile sur le trait qui sépare deux colonnes (voir
+    /// `resizeHandles`), plutôt que dans la seule largeur de SA colonne, qui ne va pas jusqu'au trait lui-même.
+    private var columnRightEdges: [(ListColumn, CGFloat)] {
+        var x: CGFloat = 0
+        return ([ListColumn.name] + model.columnOrder.filter { model.visibleColumns.contains($0) }).map { c in
+            x += model.width(for: c) ?? autoNameWidth
+            return (c, x)
+        }
+    }
+
+    /// Une poignée par trait de séparation, posées toutes ensemble PAR-DESSUS toute la rangée d'en-tête (plutôt
+    /// que chacune dans sa propre colonne, posée pile au bord de SA largeur) : une poignée pile sur la limite
+    /// entre deux colonnes déborde forcément un peu sur la colonne suivante pour être vraiment centrée sur le
+    /// trait - posée à l'intérieur de la colonne de gauche comme avant, elle restait coincée dans sa propre
+    /// largeur et retombait avant le trait, décalée de la moitié de sa propre largeur (le symptôme signalé :
+    /// le point de prise est perceptiblement à gauche du trait). Posées ici, au-dessus de tout, le débordement
+    /// ne risque pas de se faire intercepter par la colonne suivante (son clic de tri, son dépôt de glisser).
+    private var resizeHandles: some View {
+        ForEach(columnRightEdges, id: \.0) { c, rightEdge in
+            resizeHandle(c, fallback: c == .name ? autoNameWidth : 90)
+                .offset(x: rightEdge - 5)
+        }
+    }
+
+    /// Poignée de 10 pt, centrée sur le trait de séparation visible (voir `resizeHandles` pour son placement) :
+    /// son glissement ajuste la largeur. Curseur de redimensionnement au survol : sans lui, rien ne signale que
+    /// cette bande fine est prenable, ce qui la rendait quasi impossible à trouver à la souris même geste correct.
     private func resizeHandle(_ c: ListColumn, fallback: CGFloat) -> some View {
         Rectangle().fill(Color.clear).frame(width: 10, height: headerCellHeight).contentShape(Rectangle())
             .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
