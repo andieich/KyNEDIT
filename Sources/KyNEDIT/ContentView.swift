@@ -236,13 +236,6 @@ private struct ListContentHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-/// Largeur réellement affichée du bouton Colonnes : sert à lui réserver sa propre place (voir le commentaire
-/// au point d'appel), plutôt que de deviner une largeur fixe qui serait fausse pour une autre langue.
-private struct ColumnsMenuWidthKey: PreferenceKey {
-    static let defaultValue: CGFloat = 90
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 /// Applique un modificateur seulement si `condition` est vraie, sans changer le type de la vue dans le cas
 /// contraire (utile pour poser `.onDrag` sur toutes les colonnes d'en-tête sauf `name`).
 extension View {
@@ -265,7 +258,6 @@ struct ClipList: View {
     /// reste alors `nil`) : voir `recomputeAutoNameWidth`, qui explique pourquoi ce n'est PAS une simple mesure
     /// passive du rendu.
     @State private var autoNameWidth: CGFloat = 220
-    @State private var columnsMenuWidth: CGFloat = 90
     /// Largeur de la colonne au début du glissement en cours, par colonne (vide hors glissement) : la base sur
     /// laquelle ajouter `translation.width`, pour ne pas accumuler l'écart à chaque rafraîchissement de la vue.
     @State private var dragStartWidths: [ListColumn: CGFloat] = [:]
@@ -291,7 +283,7 @@ struct ClipList: View {
         let others = model.columnOrder.filter { model.visibleColumns.contains($0) }
             .reduce(CGFloat(0)) { $0 + (model.width(for: $1) ?? 90) }
         // 11 = marges leading(4) + trailing(7) communes à l'en-tête et aux lignes (voir leur `.padding` plus bas).
-        autoNameWidth = max(150, panelWidth - columnsMenuWidth - 11 - others)
+        autoNameWidth = max(150, panelWidth - 11 - others)
     }
     var body: some View {
         VStack(spacing: 0) {
@@ -332,26 +324,23 @@ struct ClipList: View {
             // en bas force le contenu à au moins la largeur du panneau (remplissage normal, comme avant) ou à
             // la somme des colonnes si elle dépasse (défilement, comme le Finder).
             GeometryReader { outerH in
-                // Le bouton Colonnes flotte au-dessus du défilement horizontal (hors du ScrollView), ancré au
-                // coin du panneau plutôt qu'à l'en-tête lui-même : posé DANS l'en-tête (même en survol, ZStack),
-                // il se retrouvait exactement sur la dernière colonne visible (celle-ci n'a alors plus aucune
-                // marge avant son propre trait de séparation, totalement caché sous le bouton). Le réserver
-                // ci-dessous (minWidth) plutôt que de le poser dans le flux évite aussi de faire dériver la
-                // colonne Nom entre l'en-tête et les lignes (qui n'ont pas ce bouton) - voir le commentaire au
-                // point d'appel de `totalColumnsWidth`.
-                ZStack(alignment: .topTrailing) {
-                    ScrollView(.horizontal, showsIndicators: true) {
-                        VStack(spacing: 0) {
-                            HStack(spacing: 0) {
-                                listHeaderCell(.name)
-                                ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { c in listHeaderCell(c) }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            // Mêmes marges que chaque ligne (EdgeInsets leading 4/trailing 7 plus bas) : sinon, la colonne
-                            // Nom - de largeur flexible dans l'en-tête comme dans les lignes - n'obtient pas le même espace
-                            // disponible dans les deux cas, et les colonnes fixes qui la suivent dérivent par rapport à l'en-tête.
-                            .padding(EdgeInsets(top: 5, leading: 4, bottom: 5, trailing: 7))
-                            Divider().overlay(Color(hex: 0x2E2E2E))
+                ScrollView(.horizontal, showsIndicators: true) {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            listHeaderCell(.name)
+                            ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { c in listHeaderCell(c) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // Mêmes marges que chaque ligne (EdgeInsets leading 4/trailing 7 plus bas) : sinon, la colonne
+                        // Nom - de largeur flexible dans l'en-tête comme dans les lignes - n'obtient pas le même espace
+                        // disponible dans les deux cas, et les colonnes fixes qui la suivent dérivent par rapport à l'en-tête.
+                        .padding(EdgeInsets(top: 5, leading: 4, bottom: 5, trailing: 7))
+                        // Comme le Finder : clic droit sur l'en-tête (sur une cellule ou l'espace vide à droite,
+                        // le menu couvrant toute la rangée) pour choisir les colonnes affichées - remplace l'ancien
+                        // bouton Colonnes flottant, qui se plaçait mal selon la langue/largeur de son libellé et
+                        // demandait toute une plomberie (préférence de largeur, réservation d'espace) pour ça.
+                        .contextMenu { columnToggles }
+                        Divider().overlay(Color(hex: 0x2E2E2E))
                         if model.clips.isEmpty && !model.scanning {
                             Text(L("empty.folder")).foregroundColor(Socle.subtle).frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
@@ -394,12 +383,7 @@ struct ClipList: View {
                             }
                         }
                     }
-                    .frame(minWidth: max(availableWidth, totalColumnsWidth) - columnsMenuWidth, minHeight: outerH.size.height, alignment: .topLeading)
-                    }
-                    columnsMenu
-                        .background { GeometryReader { g in Color.clear.preference(key: ColumnsMenuWidthKey.self, value: g.size.width) } }
-                        .onPreferenceChange(ColumnsMenuWidthKey.self) { columnsMenuWidth = $0 }
-                        .padding(EdgeInsets(top: 5, leading: 0, bottom: 0, trailing: 7))
+                    .frame(minWidth: max(availableWidth, totalColumnsWidth), minHeight: outerH.size.height, alignment: .topLeading)
                 }
                 .onAppear { recomputeAutoNameWidth(availableWidth) }
                 .onChange(of: availableWidth) { recomputeAutoNameWidth($0) }
@@ -455,16 +439,14 @@ struct ClipList: View {
             .background(Socle.control, in: RoundedRectangle(cornerRadius: 4)).contentShape(Rectangle()).onTapGesture(perform: clear)
     }
 
-    /// Menu « Colonnes » (vue liste uniquement) : case à cocher par colonne optionnelle ; `name` est toujours affichée.
-    private var columnsMenu: some View {
-        Menu {
-            ForEach(ListColumn.allCases.filter { $0 != .name }) { c in
-                Toggle(L(c.titleKey), isOn: Binding(
-                    get: { model.visibleColumns.contains(c) },
-                    set: { on in if on { model.visibleColumns.insert(c) } else { model.visibleColumns.remove(c) } }))
-            }
-        } label: { filterLabel(L("list.columns"), active: false) }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+    /// Contenu du menu contextuel « Colonnes » (clic droit sur l'en-tête, vue liste uniquement) : case à cocher
+    /// par colonne optionnelle ; `name` est toujours affichée, donc absente de la liste.
+    @ViewBuilder private var columnToggles: some View {
+        ForEach(ListColumn.allCases.filter { $0 != .name }) { c in
+            Toggle(L(c.titleKey), isOn: Binding(
+                get: { model.visibleColumns.contains(c) },
+                set: { on in if on { model.visibleColumns.insert(c) } else { model.visibleColumns.remove(c) } }))
+        }
     }
 
     /// Hauteur fixe d'une cellule d'en-tête (texte + éventuelle flèche de tri) : sans elle, la poignée de
