@@ -331,12 +331,17 @@ struct ClipList: View {
                                                     // Hauteur fixe sur chaque cellule, pas seulement sur la ligne : `label` est
                                                     // un HStack vide quand le clip n'a pas d'étiquette (aucune hauteur propre),
                                                     // ce qui faisait un trait de séparation tronqué/invisible sur ces lignes-là.
-                                                    listRowCell(.name, c).frame(height: rowCellHeight).overlay(alignment: .trailing) { columnDivider }
+                                                    // Marge verticale (rowVerticalPadding) posée ICI, avant le trait - pas sur
+                                                    // la ligne entière plus bas - pour que le trait couvre toute la hauteur
+                                                    // réservée à la ligne (espacement compris) : sinon, il manquait ce même
+                                                    // espacement entre chaque ligne, donnant un trait en pointillés plutôt
+                                                    // qu'un trait continu sur toute la hauteur du panneau, comme le Finder.
+                                                    listRowCell(.name, c).frame(height: rowCellHeight).padding(.vertical, rowVerticalPadding).overlay(alignment: .trailing) { columnDivider }
                                                     ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { col in
-                                                        listRowCell(col, c).frame(height: rowCellHeight).overlay(alignment: .trailing) { columnDivider }
+                                                        listRowCell(col, c).frame(height: rowCellHeight).padding(.vertical, rowVerticalPadding).overlay(alignment: .trailing) { columnDivider }
                                                     }
                                                 }
-                                                .font(.system(size: 12)).padding(EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 7))
+                                                .font(.system(size: 12)).padding(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 7))
                                                 .frame(maxWidth: .infinity, alignment: .leading)
                                                 .background(model.selection.contains(c.path) ? Socle.control : Color.clear)
                                                 .contentShape(Rectangle())
@@ -424,6 +429,9 @@ struct ClipList: View {
     /// Espace laissé entre le texte d'une cellule et le trait de séparation à sa droite : sans lui, le texte
     /// (tronqué) touche directement la ligne, les deux se confondant presque visuellement.
     private let cellTrailingGap: CGFloat = 6
+    /// Marge verticale d'une ligne, posée sur chaque cellule (avant son trait de séparation) plutôt que sur la
+    /// ligne entière : voir le commentaire au point d'appel, dans le corps de la liste.
+    private let rowVerticalPadding: CGFloat = 3
 
     /// En-tête de colonne : clic pour trier (inverse l'ordre si déjà active), glisser le texte pour réordonner
     /// la colonne (comme le Finder, `name` comprise - elle reste toujours première, seule sa largeur bouge).
@@ -468,7 +476,10 @@ struct ClipList: View {
 
     /// Trait vertical visible (1pt) sur le bord droit d'une colonne, comme les lignes de séparation du Finder
     /// en vue liste ; purement visuel dans les lignes, posé sous la poignée de redimensionnement dans l'en-tête.
-    private var columnDivider: some View { Rectangle().fill(Socle.columnDivider).frame(width: 1) }
+    // Largeur 1.5 plutôt que 1 : sur la colonne `name` (flexible, largeur continue plutôt qu'un nombre entier
+    // de points), le trait tombait souvent sur une position non alignée à la grille de pixels et finissait
+    // anti-aliasé sur deux pixels à faible opacité chacun - quasi invisible. Un peu plus large tolère ce flou.
+    private var columnDivider: some View { Rectangle().fill(Socle.columnDivider).frame(width: 1.5) }
 
     /// Poignée de 10 pt sur le bord droit d'une colonne (centrée sur le trait visible) : son glissement en
     /// ajuste la largeur. Posée au-dessus du texte de l'en-tête (ZStack), elle intercepte le geste avant le
@@ -530,6 +541,9 @@ struct ClipList: View {
             Text(clip.name).lineLimit(1).foregroundColor(Socle.textStrong).padding(.trailing, cellTrailingGap)
                 .frame(maxWidth: model.width(for: .name) == nil ? .infinity : model.width(for: .name), alignment: .leading)
                 .frame(width: model.width(for: .name))
+                // Nom complet au survol, comme le Finder : utile surtout une fois la colonne tronquée, mais
+                // ne coûte rien à offrir aussi quand elle ne l'est pas.
+                .help(clip.name)
         case .kind:
             Text(L("kind.\(clip.kind == .video ? "video" : clip.kind == .audio ? "audio" : "image")") + " · " + clip.ext.uppercased())
                 .lineLimit(1).foregroundColor(Socle.muted).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)

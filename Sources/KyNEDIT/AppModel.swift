@@ -74,9 +74,10 @@ final class AppModel {
         let to = target == .name ? 0 : ((columnOrder.firstIndex(of: target).map { $0 + 1 }) ?? columnOrder.count)
         columnOrder.insert(c, at: to)
     }
-    /// Largeurs de colonnes de la vue liste, réglables à la souris (persistées) ; `name` n'y figure jamais,
-    /// elle occupe toujours l'espace restant. La largeur par défaut de `rating` (110) est volontairement
-    /// généreuse : à 100 ou moins, les 5 étoiles passaient sur deux lignes dans la cellule.
+    /// Largeurs de colonnes de la vue liste, réglables à la souris (persistées), `name` comprise depuis qu'elle
+    /// est devenue redimensionnable - `nil` tant qu'elle ne l'a jamais été (largeur flexible, espace restant).
+    /// La largeur par défaut de `rating` (110) est volontairement généreuse : à 100 ou moins, les 5 étoiles
+    /// passaient sur deux lignes dans la cellule.
     var columnWidths: [ListColumn: CGFloat] = AppModel.loadColumnWidths() { didSet { AppModel.saveColumnWidths(columnWidths) } }
     private static func defaultColumnWidth(_ c: ListColumn) -> CGFloat {
         switch c { case .name: 0; case .kind: 90; case .size: 90; case .date: 142; case .rating: 110; case .label: 60; case .tags: 160 }
@@ -84,7 +85,10 @@ final class AppModel {
     /// `nil` pour `name` tant qu'elle n'a jamais été redimensionnée à la main : elle remplit alors l'espace
     /// restant (largeur flexible). Une fois glissée une fois, elle se fige comme les autres colonnes.
     func width(for c: ListColumn) -> CGFloat? { c == .name ? columnWidths[.name] : (columnWidths[c] ?? AppModel.defaultColumnWidth(c)) }
-    func setWidth(_ c: ListColumn, _ w: CGFloat) { columnWidths[c] = max(40, w) }
+    /// Bornes de largeur, comme le Finder (qui refuse lui aussi de réduire ou d'étirer une colonne à l'infini) :
+    /// en dessous de 40, une colonne devient inutilisable (en-tête tronqué, contenu illisible) ; au-dessus de
+    /// 800, elle n'apporte plus rien d'utile et ne fait que pousser les colonnes suivantes hors du panneau.
+    func setWidth(_ c: ListColumn, _ w: CGFloat) { columnWidths[c] = min(max(40, w), 800) }
     private static func loadColumnWidths() -> [ListColumn: CGFloat] {
         guard let raw = UserDefaults.standard.dictionary(forKey: "columnWidths") as? [String: Double] else { return [:] }
         var out: [ListColumn: CGFloat] = [:]
