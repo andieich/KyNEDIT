@@ -76,11 +76,13 @@ final class AppModel {
     }
     /// Largeurs de colonnes de la vue liste, réglables à la souris (persistées), `name` comprise depuis qu'elle
     /// est devenue redimensionnable - `nil` tant qu'elle ne l'a jamais été (largeur flexible, espace restant).
-    /// La largeur par défaut de `rating` (110) est volontairement généreuse : à 100 ou moins, les 5 étoiles
-    /// passaient sur deux lignes dans la cellule.
+    /// La largeur par défaut de `rating` (118) est volontairement généreuse : à 100 ou moins, les 5 étoiles
+    /// passaient sur deux lignes dans la cellule. Les autres colonnes sont un peu plus larges que leur contenu
+    /// le plus courant, pour que la marge avant le trait de séparation reste visible (sans quoi elle se
+    /// confondait avec l'absence de marge, à largeur strictement ajustée au contenu).
     var columnWidths: [ListColumn: CGFloat] = AppModel.loadColumnWidths() { didSet { AppModel.saveColumnWidths(columnWidths) } }
     private static func defaultColumnWidth(_ c: ListColumn) -> CGFloat {
-        switch c { case .name: 0; case .kind: 90; case .size: 90; case .date: 142; case .rating: 110; case .label: 60; case .tags: 160 }
+        switch c { case .name: 0; case .kind: 98; case .size: 98; case .date: 148; case .rating: 118; case .label: 66; case .tags: 168 }
     }
     /// `nil` pour `name` tant qu'elle n'a jamais été redimensionnée à la main : elle remplit alors l'espace
     /// restant (largeur flexible). Une fois glissée une fois, elle se fige comme les autres colonnes.

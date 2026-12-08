@@ -232,6 +232,14 @@ private struct NameColumnWidthKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
+/// Applique un modificateur seulement si `condition` est vraie, sans changer le type de la vue dans le cas
+/// contraire (utile pour poser `.onDrag` sur toutes les colonnes d'en-tête sauf `name`).
+extension View {
+    @ViewBuilder func ifTrue<V: View>(_ condition: Bool, _ transform: (Self) -> V) -> some View {
+        if condition { transform(self) } else { self }
+    }
+}
+
 struct ClipList: View {
     let model: AppModel
     @State private var listContentHeight: CGFloat = 0
@@ -330,18 +338,18 @@ struct ClipList: View {
                                                 HStack(spacing: 0) {
                                                     // Hauteur fixe sur chaque cellule, pas seulement sur la ligne : `label` est
                                                     // un HStack vide quand le clip n'a pas d'étiquette (aucune hauteur propre),
-                                                    // ce qui faisait un trait de séparation tronqué/invisible sur ces lignes-là.
-                                                    // Marge verticale (rowVerticalPadding) posée ICI, avant le trait - pas sur
-                                                    // la ligne entière plus bas - pour que le trait couvre toute la hauteur
-                                                    // réservée à la ligne (espacement compris) : sinon, il manquait ce même
-                                                    // espacement entre chaque ligne, donnant un trait en pointillés plutôt
-                                                    // qu'un trait continu sur toute la hauteur du panneau, comme le Finder.
-                                                    listRowCell(.name, c).frame(height: rowCellHeight).padding(.vertical, rowVerticalPadding).overlay(alignment: .trailing) { columnDivider }
+                                                    // ce qui faisait des lignes plus basses que les autres avant que les
+                                                    // traits de séparation (depuis supprimés ici) ne soient uniformes.
+                                                    // Comme le Finder : pas de trait vertical dans le contenu, seulement
+                                                    // dans l'en-tête - deux styles de trait différents (un court par
+                                                    // cellule contre un continu sur toute la liste) étaient plus confus
+                                                    // que pas de trait du tout.
+                                                    listRowCell(.name, c).frame(height: rowCellHeight)
                                                     ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { col in
-                                                        listRowCell(col, c).frame(height: rowCellHeight).padding(.vertical, rowVerticalPadding).overlay(alignment: .trailing) { columnDivider }
+                                                        listRowCell(col, c).frame(height: rowCellHeight)
                                                     }
                                                 }
-                                                .font(.system(size: 12)).padding(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 7))
+                                                .font(.system(size: 12)).padding(EdgeInsets(top: rowVerticalPadding, leading: 4, bottom: rowVerticalPadding, trailing: 7))
                                                 .frame(maxWidth: .infinity, alignment: .leading)
                                                 .background(model.selection.contains(c.path) ? Socle.control : Color.clear)
                                                 .contentShape(Rectangle())
@@ -434,7 +442,9 @@ struct ClipList: View {
     private let rowVerticalPadding: CGFloat = 3
 
     /// En-tête de colonne : clic pour trier (inverse l'ordre si déjà active), glisser le texte pour réordonner
-    /// la colonne (comme le Finder, `name` comprise - elle reste toujours première, seule sa largeur bouge).
+    /// la colonne - sauf `name`, qui comme dans le Finder reste toujours première et ne peut pas être
+    /// déplacée (seule sa largeur bouge) ; elle n'a donc pas de poignée de glissement, pour ne pas suggérer
+    /// une action qui ne fait rien. Elle reste une cible de dépose valide pour les autres colonnes.
     /// Le bord droit porte un trait vertical visible qui sert aussi de poignée de redimensionnement.
     @ViewBuilder private func listHeaderCell(_ c: ListColumn) -> some View {
         let w = model.width(for: c)
@@ -453,7 +463,7 @@ struct ClipList: View {
             .background { if c == .name { GeometryReader { g in Color.clear.preference(key: NameColumnWidthKey.self, value: g.size.width) } } }
             .contentShape(Rectangle())
             .onTapGesture { if model.sortColumn == c { model.sortAscending.toggle() } else { model.sortColumn = c; model.sortAscending = true } }
-            .onDrag { NSItemProvider(object: c.rawValue as NSString) }
+            .ifTrue(c != .name) { view in view.onDrag { NSItemProvider(object: c.rawValue as NSString) } }
             .onDrop(of: [.text], isTargeted: nil) { providers, location in
                 guard let provider = providers.first else { return false }
                 // Comme le Finder : on dépose avant ou après la colonne visée selon la moitié de son en-tête
