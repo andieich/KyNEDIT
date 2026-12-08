@@ -446,6 +446,11 @@ struct ClipList: View {
     /// Espace laissé entre le texte d'une cellule et le trait de séparation à sa droite : sans lui, le texte
     /// (tronqué) touche directement la ligne, les deux se confondant presque visuellement.
     private let cellTrailingGap: CGFloat = 6
+    /// Même chose côté gauche : sans lui, le texte d'une cellule (ex. TYPE) touche directement le trait de
+    /// séparation de la colonne précédente - visible surtout dans l'en-tête, où le texte est court et collé
+    /// au bord. Posé À L'INTÉRIEUR de la largeur fixe de la cellule (comme `cellTrailingGap`), pas en plus :
+    /// le trait de séparation reste pile sur la largeur stockée, seul le texte démarre un peu plus loin.
+    private let cellLeadingGap: CGFloat = 6
     /// Marge verticale d'une ligne, posée sur chaque cellule (avant son trait de séparation) plutôt que sur la
     /// ligne entière : voir le commentaire au point d'appel, dans le corps de la liste.
     private let rowVerticalPadding: CGFloat = 3
@@ -463,7 +468,7 @@ struct ClipList: View {
                 if model.sortColumn == c { Text(model.sortAscending ? "▲" : "▼").font(.system(size: 7)) }
             }
             .foregroundColor(model.sortColumn == c ? Socle.accentText : Socle.subtle)
-            .padding(.trailing, cellTrailingGap)
+            .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap)
             .frame(maxWidth: w == nil ? .infinity : w, alignment: .leading).frame(width: w)
             // Mesure en continu la largeur réelle de `name`, pour que la première poignée de glissement parte
             // de là plutôt que d'une valeur arbitraire. Toujours posée (pas seulement tant que `w == nil`) :
@@ -541,7 +546,7 @@ struct ClipList: View {
             maxContent = max(maxContent, width(text, rowFont))
         }
         let headerWidth = width(L(c.titleKey).uppercased(), headerFont) + (c != .name ? 10 : 0) // réserve la flèche de tri
-        return max(maxContent, headerWidth) + cellTrailingGap + 10
+        return max(maxContent, headerWidth) + cellLeadingGap + cellTrailingGap + 10
     }
 
     /// Contenu d'une cellule de ligne ; note/étiquette/mots-clés viennent de `model.meta`, comme dans ClipGrid.
@@ -557,7 +562,8 @@ struct ClipList: View {
             // La marge de fin (avant le `.frame`) réduit la place dont le texte dispose réellement, pas la
             // largeur de la cellule elle-même : le trait de séparation reste pile sur la poignée de
             // redimensionnement, seul le texte s'arrête un peu plus tôt pour ne pas le toucher.
-            Text(clip.name).lineLimit(1).foregroundColor(Socle.textStrong).padding(.trailing, cellTrailingGap)
+            Text(clip.name).lineLimit(1).foregroundColor(Socle.textStrong)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap)
                 .frame(maxWidth: model.width(for: .name) == nil ? .infinity : model.width(for: .name), alignment: .leading)
                 .frame(width: model.width(for: .name))
                 // Nom complet au survol, comme le Finder : utile surtout une fois la colonne tronquée, mais
@@ -565,22 +571,26 @@ struct ClipList: View {
                 .help(clip.name)
         case .kind:
             Text(L("kind.\(clip.kind == .video ? "video" : clip.kind == .audio ? "audio" : "image")") + " · " + clip.ext.uppercased())
-                .lineLimit(1).foregroundColor(Socle.muted).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+                .lineLimit(1).foregroundColor(Socle.muted)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         case .size:
             Text(ByteCountFormatter.string(fromByteCount: clip.size, countStyle: .file))
-                .lineLimit(1).foregroundColor(Socle.muted).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+                .lineLimit(1).foregroundColor(Socle.muted)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         case .date:
             Text(Date(timeIntervalSince1970: clip.mtime).formatted(date: .abbreviated, time: .shortened))
-                .lineLimit(1).foregroundColor(Socle.muted).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+                .lineLimit(1).foregroundColor(Socle.muted)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         case .rating:
             Text((m?.rating ?? 0) > 0 ? String(repeating: "★", count: m?.rating ?? 0) : "–")
-                .lineLimit(1).foregroundColor(Socle.action).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+                .lineLimit(1).foregroundColor(Socle.action)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         case .label:
             HStack(spacing: 0) { if let m, m.color > 0 { Circle().fill(labelColors[m.color]).frame(width: 9, height: 9) } }
-                .padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         case .tags:
             Text((m?.tags ?? []).joined(separator: ", ")).lineLimit(1).foregroundColor(Socle.muted)
-                .padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         }
     }
 }
