@@ -109,6 +109,19 @@ struct ContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Socle.bg)
+                // Languette de réouverture, collée au bord droit de la fenêtre (pas du panneau grille/liste -
+                // son bord à lui bouge selon ce qu'il reste, voir plus haut) : repliée, l'inspecteur ne laisse
+                // justement plus rien à l'écran pour cliquer dessus (voir Inspector.swift pour son pendant).
+                .overlay(alignment: .trailing) {
+                    if !model.showInspector {
+                        Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold)).foregroundColor(Socle.subtle)
+                            .frame(width: 18, height: 44)
+                            .background(Socle.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .contentShape(Rectangle())
+                            .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { model.showInspector = true } }
+                            .help(L("panel.inspector"))
+                    }
+                }
             }
         }
         .background(Socle.bg)
@@ -133,7 +146,7 @@ struct ContentView: View {
                 // un passage de mise en page d'abord, pour que la largeur qu'on lui donne (zoom() venant de
                 // s'appliquer) soit la bonne avant qu'il ne la redécoupe.
                 w.contentView?.layoutSubtreeIfNeeded()
-                if let split = w.contentView.flatMap(Self.findSplitView) { split.setPosition(220, ofDividerAt: 0) }
+                if let split = w.contentView.map(Self.findAllSplitViews)?.first { split.setPosition(220, ofDividerAt: 0) }
             }
         }
         .onAppear { // ouverture automatique d'un dossier pour les essais (KYNEDIT_OPEN=/chemin)
@@ -145,6 +158,47 @@ struct ContentView: View {
         // donc sans risque à chaque changement, avec un court délai qu'on relance à chaque nouveau changement —
         // un seul passage après que les changements se sont arrêtés.
         .onChange(of: model.selected) { _, _ in scheduleNudge() }
+        // Même souci qu'au lancement (voir plus haut, `findAllSplitViews`), mais pour les deux poignées qui
+        // n'existent qu'une fois un clip sélectionné (lecteur, inspecteur) - on ne peut donc les fixer qu'à ce
+        // moment-là, pas au lancement. Au changement plutôt qu'une seule fois pour de bon : rouvrir un panneau
+        // replié doit lui aussi repartir d'une taille raisonnable, pas de celle, quelconque, où NSSplitView
+        // l'aurait laissé la dernière fois qu'il existait.
+        .onChange(of: model.showPlayer && model.selected != nil) { _, visible in if visible { pinPlayerDefaults() } }
+        .onChange(of: model.showInspector && model.selected != nil) { _, visible in if visible { pinInspectorDefault() } }
+    }
+
+    private func pinPlayerDefaults() {
+        DispatchQueue.main.async {
+            guard let w = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let content = w.contentView else { return }
+            content.layoutSubtreeIfNeeded()
+            let splits = Self.findAllSplitViews(in: content)
+            // [1] : la poignée verticale grille+inspecteur / lecteur - le lecteur à ~300 pt plutôt que ce que
+            // NSSplitView lui donnerait sinon (même souci qu'au lancement pour le panneau de dossiers, en
+            // hauteur cette fois : sans plafond, voir ContentView, le lecteur peut se retrouver bien plus
+            // grand que les 300 pt voulus par défaut).
+            guard splits.count > 1 else { return }
+            splits[1].setPosition(max(0, splits[1].bounds.height - 300), ofDividerAt: 0)
+            content.layoutSubtreeIfNeeded()
+            // [3] : à l'intérieur du lecteur, aperçu/infos - l'aperçu à la largeur réelle du clip (son rapport
+            // natif × la hauteur qu'il vient de recevoir), pas une largeur choisie au hasard : demandé pour
+            // qu'un clip par défaut n'affiche pas de bandes noires évitables sur les côtés.
+            guard splits.count > 3, let i = model.selectedInfo, i.width > 0, i.height > 0 else { return }
+            let aspect = CGFloat(i.width) / CGFloat(i.height)
+            let w2 = min(max(60, splits[3].bounds.height * aspect), max(60, splits[3].bounds.width - 280))
+            splits[3].setPosition(w2, ofDividerAt: 0)
+        }
+    }
+
+    private func pinInspectorDefault() {
+        DispatchQueue.main.async {
+            guard let w = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let content = w.contentView else { return }
+            content.layoutSubtreeIfNeeded()
+            let splits = Self.findAllSplitViews(in: content)
+            // [2] : grille/inspecteur - l'inspecteur à sa largeur idéale (276 pt) plutôt que ce que NSSplitView
+            // lui donnerait sinon (même souci qu'au lancement, voir pinPlayerDefaults juste au-dessus).
+            guard splits.count > 2 else { return }
+            splits[2].setPosition(max(0, splits[2].bounds.width - 276), ofDividerAt: 0)
+        }
     }
 
     @State private var nudgeWorkItem: DispatchWorkItem?
@@ -162,13 +216,15 @@ struct ContentView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
     }
 
-    /// Premier NSSplitView trouvé (parcours en profondeur, la vue elle-même d'abord) : pour quatre panneaux
-    /// imbriqués (voir plus haut), c'est le plus externe - dossiers/reste - qu'on trouve ainsi en premier,
-    /// celui dont on fixe la position initiale au lancement.
-    private static func findSplitView(in view: NSView) -> NSSplitView? {
-        if let s = view as? NSSplitView { return s }
-        for sub in view.subviews { if let found = findSplitView(in: sub) { return found } }
-        return nil
+    /// Tous les NSSplitView trouvés (parcours en profondeur, la vue elle-même d'abord), dans l'ordre où notre
+    /// arbre de vues les empile : [0] dossiers/reste, [1] grille+inspecteur / lecteur, [2] grille/inspecteur,
+    /// [3] aperçu/infos à l'intérieur du lecteur (les deux derniers n'existent qu'une fois un clip sélectionné)
+    /// - pour fixer, par-dessus l'idée que s'en fait SwiftUI, la position initiale de chaque séparateur.
+    private static func findAllSplitViews(in view: NSView) -> [NSSplitView] {
+        var found: [NSSplitView] = []
+        if let s = view as? NSSplitView { found.append(s) }
+        for sub in view.subviews { found.append(contentsOf: findAllSplitViews(in: sub)) }
+        return found
     }
 }
 

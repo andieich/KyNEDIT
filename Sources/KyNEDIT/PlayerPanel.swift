@@ -35,8 +35,11 @@ struct PlayerPanel: View {
         // n'a pas de plafond (elle absorbe tout agrandissement du panneau, voir ContentView pour la même idée
         // appliquée à la grille/liste) ; la colonne d'infos, elle, tient sa taille via layoutPriority.
         HSplitView {
+            // minWidth bas (pas de plancher confortable choisi au hasard) : un clip d'un format inhabituel
+            // (vertical, carré) doit pouvoir se rétrécir jusqu'à son aspect réel, sans bandes noires qu'un
+            // plancher plus haut aurait rendues impossibles à faire disparaître en glissant.
             ZStack { Color.black; ClipSurface(model: model) }
-                .frame(minWidth: 240, idealWidth: 400, maxWidth: .infinity)
+                .frame(minWidth: 60, idealWidth: 400, maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(p.clip?.name ?? "").font(.system(size: 13, weight: .semibold)).foregroundColor(Socle.textStrong).lineLimit(1)
