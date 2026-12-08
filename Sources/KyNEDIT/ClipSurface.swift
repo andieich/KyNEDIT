@@ -191,3 +191,23 @@ struct ViewMenu: View {
         if panel.runModal() == .OK, let url = panel.url { p.applyLUT(url) }
     }
 }
+
+/// Un seul bouton « Envoyer vers » plutôt qu'un bouton par montage (DaVinci/Premiere/Final Cut) - même
+/// gabarit que `ViewMenu`/`ZoomControl` juste au-dessus.
+struct NLEMenu: View {
+    let model: AppModel
+    var body: some View {
+        Menu {
+            ForEach(NLE.allCases, id: \.self) { n in Button(n.title) { model.sendToNLE(n) } }
+        } label: {
+            HStack(spacing: 4) {
+                Text(L("exchange.sendto")).font(.system(size: 12, weight: .semibold)).tracking(0.5).lineLimit(1)
+                Text("⌄").font(.system(size: 8)).foregroundColor(Socle.subtle)
+            }
+            .padding(.horizontal, 14).frame(height: 28).frame(minWidth: 60)
+            .background(Socle.control, in: RoundedRectangle(cornerRadius: 5))
+            .foregroundColor(Socle.text)
+        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help(L("exchange.hint"))
+    }
+}

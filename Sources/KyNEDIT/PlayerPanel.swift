@@ -29,14 +29,30 @@ struct PlayerPanel: View {
     private var p: PlayerModel { model.player }
 
     var body: some View {
-        HStack(spacing: 0) {
+        // HSplitView plutôt qu'un HStack nu : la zone d'image avait jusqu'ici une largeur fixe (400 pt), tout
+        // le reste de la largeur du panneau allant de force à la colonne d'infos - sa propre poignée fait de
+        // l'agrandissement de l'image un choix de l'utilisateur, plutôt qu'une largeur subie. La zone d'image
+        // n'a pas de plafond (elle absorbe tout agrandissement du panneau, voir ContentView pour la même idée
+        // appliquée à la grille/liste) ; la colonne d'infos, elle, tient sa taille via layoutPriority.
+        HSplitView {
             ZStack { Color.black; ClipSurface(model: model) }
-            .frame(width: 400, height: 225).frame(maxHeight: .infinity)
-            Divider().overlay(Socle.border)
+                .frame(minWidth: 240, idealWidth: 400, maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(p.clip?.name ?? "").font(.system(size: 13, weight: .semibold)).foregroundColor(Socle.textStrong).lineLimit(1)
                     Spacer()
+                    // Affichage et LUT à gauche d'Ajuster : les deux pilotent ce qui se voit dans l'image, Ajuster
+                    // vient donc après eux plutôt qu'entre le nom du clip et eux - et ça libère la rangée de
+                    // boutons plus bas pour les actions (marqueur, sous-clip, envoyer vers).
+                    ViewMenu(model: model)
+                    if p.lutName != nil {
+                        Text(p.lutName!.count > 14 ? String(p.lutName!.prefix(14)) + "…" : p.lutName!)
+                            .font(.system(size: 11)).foregroundColor(Socle.subtle).lineLimit(1)
+                        Text(p.lutEnabled ? "●" : "○").font(.system(size: 13)).frame(width: 28, height: 28)
+                            .foregroundColor(p.lutEnabled ? Socle.accentText : Socle.subtle)
+                            .contentShape(Rectangle()).onTapGesture { p.toggleLUT() }
+                            .help(p.lutEnabled ? L("player.lut.on") : L("player.lut.off"))
+                    }
                     ZoomControl(model: model)
                     Text("✕").foregroundColor(Socle.muted).contentShape(Rectangle()).onTapGesture { model.deselect() }
                 }
@@ -48,28 +64,16 @@ struct PlayerPanel: View {
                         .font(.system(size: 11).monospacedDigit()).foregroundColor(Socle.subtle)
                 }
                 Timeline(model: p)
-                // Défilement horizontal plutôt qu'un HStack nu : chaque bouton (dont les trois noms de
-                // montage, jamais tronqués - `button()` leur pose un `.fixedSize()`) refuse de rétrécir, donc
-                // toute la rangée réclame sa pleine largeur quoi qu'il arrive. Sans ceci, quand cette largeur
-                // dépasse ce que le panneau reçoit, rien n'arrête la rangée : le VStack parent (alignement
-                // central par défaut) grandit pour l'accueillir et déborde, centré, des deux côtés à la fois -
-                // c'était la vraie cause du rognage historique à gauche ET à droite (voir ContentView), pas un
-                // bug d'AppKit distinct. Ici, elle peut toujours rétrécir en devenant défilante, jamais le panneau.
+                // Défilement horizontal gardé par prudence (voir git log : c'est ce qui a résolu le rognage
+                // historique) même si la rangée ne tient plus qu'à deux symboles et un seul bouton "envoyer
+                // vers" maintenant - plus rien ici n'a de raison de réclamer plus large que le panneau, mais
+                // rien n'empêcherait un nom de montage futur d'y repousser à nouveau.
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        button(L("player.marker")) { p.addMarker() }
-                        button(L("player.subclip"), main: true) { p.addSubclip() }
-                        ViewMenu(model: model)
-                        if p.lutName != nil {
-                            Text(p.lutName!.count > 14 ? String(p.lutName!.prefix(14)) + "…" : p.lutName!)
-                                .font(.system(size: 11)).foregroundColor(Socle.subtle).lineLimit(1)
-                            Text(p.lutEnabled ? "●" : "○").font(.system(size: 13)).frame(width: 28, height: 28)
-                                .foregroundColor(p.lutEnabled ? Socle.accentText : Socle.subtle)
-                                .contentShape(Rectangle()).onTapGesture { p.toggleLUT() }
-                                .help(p.lutEnabled ? L("player.lut.on") : L("player.lut.off"))
-                        }
+                        iconButton("bookmark", help: L("player.marker")) { p.addMarker() }
+                        iconButton("scissors", main: true, help: L("player.subclip")) { p.addSubclip() }
                         Spacer(minLength: 4)
-                        ForEach(NLE.allCases, id: \.self) { n in button(n.title.uppercased()) { model.sendToNLE(n) }.help(L("exchange.hint")) }
+                        NLEMenu(model: model)
                     }
                 }
                 if let m = model.exchangeMessage {
@@ -83,12 +87,9 @@ struct PlayerPanel: View {
                     list(L("player.subclips"), p.subclips.map { c in (c.id, "\(PlayerModel.shortTimecode(c.tin, fps: p.fps)) → \(PlayerModel.shortTimecode(c.tout, fps: p.fps))  \(c.name)", { p.seek(c.tin) }, { p.removeSubclip(c) }) })
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(minWidth: 280, idealWidth: 420, maxWidth: 620)
+                .layoutPriority(1)
         }
-        // maxWidth: la rangée vidéo+infos n'a elle-même aucun enfant flexible pour la forcer à s'étirer -
-        // elle ne demandait jusqu'ici sa pleine largeur que parce que la mise en page d'origine, plus haut,
-        // imposait une largeur exacte à tout le sous-arbre ; devenue inutile avec HSplitView (voir
-        // ContentView), elle laissait ce panneau se figer à sa largeur d'origine lors d'un agrandissement de
-        // la fenêtre - visible seulement une fois la fenêtre nettement plus large que son contenu.
         // minHeight/maxHeight : panneau indépendant maintenant (voir ContentView), avec sa propre poignée
         // VSplitView au-dessus de lui - une plage plutôt qu'une hauteur fixe pour que ce glisser fasse
         // réellement quelque chose.
