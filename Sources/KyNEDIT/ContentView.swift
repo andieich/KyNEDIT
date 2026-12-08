@@ -72,8 +72,16 @@ struct ContentView: View {
                         .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
                         .gesture(DragGesture(minimumDistance: 1)
                             .onChanged { g in
-                                if sidebarDragStart == nil { sidebarDragStart = sidebarWidth }
-                                sidebarWidth = min(max(140, (sidebarDragStart ?? sidebarWidth) + g.translation.width), sidebarMax)
+                                // Part de la largeur RÉELLEMENT affichée (`effectiveSidebarWidth`), pas de la valeur
+                                // mémorisée brute : si la fenêtre avait rétréci entre-temps (donc `sidebarMax` aussi),
+                                // cette dernière restait plus grande que ce qui était à l'écran, ce qui coinçait tout
+                                // agrandissement ultérieur - glisser vers la droite ne faisait plus rien tant que la
+                                // valeur mémorisée n'était pas redescendue sous le plafond courant, comme s'il n'était
+                                // plus possible que de rétrécir. Le plafond mémorisé reste la borne absolue (480),
+                                // pas `sidebarMax` : la préférence de l'utilisateur est ainsi conservée telle quelle et
+                                // réapparaît d'elle-même si la fenêtre s'élargit à nouveau, sans qu'il doive re-glisser.
+                                if sidebarDragStart == nil { sidebarDragStart = effectiveSidebarWidth }
+                                sidebarWidth = min(max(140, (sidebarDragStart ?? effectiveSidebarWidth) + g.translation.width), 480)
                             }
                             .onEnded { _ in sidebarDragStart = nil; model.layoutToken += 1 })
                     VStack(spacing: 0) {
