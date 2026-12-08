@@ -143,9 +143,12 @@ final class PlayerModel {
     private func decodeBRAW(at t: Double) async {
         guard let handle = braw else { return }
         let index = brawIndex(t), cube = lutEnabled ? lutCube : nil, zebra = zebraEnabled
+        // Pleine résolution à l'arrêt, au scrub et en lecture normale (±1x) ; demi-résolution seulement au
+        // défilement rapide (J/L répétés), où la fluidité compte plus que la finesse de l'image passagère.
+        let scale: Int = abs(rate) > 1 ? 1 : 0
         let image: CGImage? = await withCheckedContinuation { c in
             DispatchQueue.global(qos: .userInitiated).async {
-                guard let raw = handle.cgImage(index, scale: 2) else { c.resume(returning: nil); return }
+                guard let raw = handle.cgImage(index, scale: scale) else { c.resume(returning: nil); return }
                 guard cube != nil || zebra else { c.resume(returning: raw); return }
                 let base = CIImage(cgImage: raw)
                 var graded = base
