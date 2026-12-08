@@ -232,6 +232,13 @@ private struct NameColumnWidthKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
+/// Largeur réellement affichée du bouton Colonnes : sert à lui réserver sa propre place (voir le commentaire
+/// au point d'appel), plutôt que de deviner une largeur fixe qui serait fausse pour une autre langue.
+private struct ColumnsMenuWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 90
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 /// Applique un modificateur seulement si `condition` est vraie, sans changer le type de la vue dans le cas
 /// contraire (utile pour poser `.onDrag` sur toutes les colonnes d'en-tête sauf `name`).
 extension View {
@@ -244,6 +251,7 @@ struct ClipList: View {
     let model: AppModel
     @State private var listContentHeight: CGFloat = 0
     @State private var nameColumnWidth: CGFloat = 220
+    @State private var columnsMenuWidth: CGFloat = 90
     /// Largeur de la colonne au début du glissement en cours, par colonne (vide hors glissement) : la base sur
     /// laquelle ajouter `translation.width`, pour ne pas accumuler l'écart à chaque rafraîchissement de la vue.
     @State private var dragStartWidths: [ListColumn: CGFloat] = [:]
@@ -295,31 +303,27 @@ struct ClipList: View {
             // en bas force le contenu à au moins la largeur du panneau (remplissage normal, comme avant) ou à
             // la somme des colonnes si elle dépasse (défilement, comme le Finder).
             GeometryReader { outerH in
-                ScrollView(.horizontal, showsIndicators: true) {
-                    VStack(spacing: 0) {
-                        // Le bouton Colonnes est posé en survol (ZStack), pas dans le flux du HStack : mis dans le flux
-                        // (après un Spacer), il grignote la largeur flexible de la colonne Nom - qui n'a alors plus la même
-                        // largeur que dans les lignes, puisque celles-ci n'ont pas ce bouton. D'où le dérapage de toutes
-                        // les colonnes fixes (TYPE, TAILLE, ...) entre l'en-tête et les lignes. En survol, le HStack ci-
-                        // dessous a exactement la même largeur disponible qu'une ligne, donc la colonne Nom s'y cale pareil.
-                        ZStack(alignment: .trailing) {
+                // Le bouton Colonnes flotte au-dessus du défilement horizontal (hors du ScrollView), ancré au
+                // coin du panneau plutôt qu'à l'en-tête lui-même : posé DANS l'en-tête (même en survol, ZStack),
+                // il se retrouvait exactement sur la dernière colonne visible (celle-ci n'a alors plus aucune
+                // marge avant son propre trait de séparation, totalement caché sous le bouton). Le réserver
+                // ci-dessous (minWidth) plutôt que de le poser dans le flux évite aussi de faire dériver la
+                // colonne Nom entre l'en-tête et les lignes (qui n'ont pas ce bouton) - voir le commentaire au
+                // point d'appel de `totalColumnsWidth`.
+                ZStack(alignment: .topTrailing) {
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        VStack(spacing: 0) {
                             HStack(spacing: 0) {
                                 listHeaderCell(.name)
                                 ForEach(model.columnOrder.filter { model.visibleColumns.contains($0) }) { c in listHeaderCell(c) }
                             }
-                            // Alignée à gauche comme la ligne (même frame flexible) : sinon, une fois `name` elle-même
-                            // redimensionnée (largeur fixe, non flexible), plus rien n'occupe l'espace en trop et le
-                            // ZStack - aligné à droite pour poser le bouton Colonnes - pousse tout l'en-tête vers la
-                            // droite, désalignant chaque colonne par rapport aux lignes en dessous.
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            columnsMenu
-                        }
-                        // Mêmes marges que chaque ligne (EdgeInsets leading 4/trailing 7 plus bas) : sinon, la colonne
-                        // Nom - de largeur flexible dans l'en-tête comme dans les lignes - n'obtient pas le même espace
-                        // disponible dans les deux cas, et les colonnes fixes qui la suivent dérivent par rapport à l'en-tête.
-                        .padding(EdgeInsets(top: 5, leading: 4, bottom: 5, trailing: 7))
-                        .onPreferenceChange(NameColumnWidthKey.self) { nameColumnWidth = $0 }
-                        Divider().overlay(Color(hex: 0x2E2E2E))
+                            // Mêmes marges que chaque ligne (EdgeInsets leading 4/trailing 7 plus bas) : sinon, la colonne
+                            // Nom - de largeur flexible dans l'en-tête comme dans les lignes - n'obtient pas le même espace
+                            // disponible dans les deux cas, et les colonnes fixes qui la suivent dérivent par rapport à l'en-tête.
+                            .padding(EdgeInsets(top: 5, leading: 4, bottom: 5, trailing: 7))
+                            .onPreferenceChange(NameColumnWidthKey.self) { nameColumnWidth = $0 }
+                            Divider().overlay(Color(hex: 0x2E2E2E))
                         if model.clips.isEmpty && !model.scanning {
                             Text(L("empty.folder")).foregroundColor(Socle.subtle).frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
@@ -362,7 +366,12 @@ struct ClipList: View {
                             }
                         }
                     }
-                    .frame(minWidth: max(outerH.size.width, totalColumnsWidth), minHeight: outerH.size.height, alignment: .topLeading)
+                    .frame(minWidth: max(outerH.size.width, totalColumnsWidth) - columnsMenuWidth, minHeight: outerH.size.height, alignment: .topLeading)
+                    }
+                    columnsMenu
+                        .background { GeometryReader { g in Color.clear.preference(key: ColumnsMenuWidthKey.self, value: g.size.width) } }
+                        .onPreferenceChange(ColumnsMenuWidthKey.self) { columnsMenuWidth = $0 }
+                        .padding(EdgeInsets(top: 5, leading: 0, bottom: 0, trailing: 7))
                 }
             }
             }
