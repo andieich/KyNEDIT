@@ -297,20 +297,25 @@ struct EmptyState: View {
 struct Sidebar: View {
     let model: AppModel
     var body: some View {
-        // Bug d'AppKit (pas le nôtre : reproduit même sans ScrollView à deux axes, par exemple en sélectionnant
-        // un clip, ce qui fait apparaître l'inspecteur et le lecteur) : par moments le bord gauche de ce panneau
-        // s'affiche rogné de quelques points, le temps d'un rafraîchissement — intermittent, pas lié de façon stable
-        // à une marge précise (essayé jusqu'à 80 pt sans l'éliminer de façon fiable), donc vraisemblablement un
-        // problème de composition d'image côté AppKit plutôt que notre mise en page. On n'en fait pas plus ici :
-        // se rattraper tout seul semble être le comportement normal (prochain rafraîchissement).
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                SubfoldersToggle(model: model).padding(.bottom, 10)
-                Text(L("sidebar.volumes").uppercased()).font(.system(size: 10.5)).tracking(0.8)
-                    .foregroundColor(Socle.subtle).padding(.bottom, 4)
-                ForEach(model.volumeNodes, id: \.url) { node in FolderRow(node: node, model: model) }
-            }.padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        // SubfoldersToggle hors du ScrollView, pas en première ligne de son contenu : sinon il défile avec
+        // le reste et disparaît dès que l'arbre de dossiers dépasse la hauteur du panneau - toujours visible
+        // en haut désormais, quelle que soit la position du défilement.
+        VStack(alignment: .leading, spacing: 0) {
+            SubfoldersToggle(model: model).padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 10)
+            // Bug d'AppKit (pas le nôtre : reproduit même sans ScrollView à deux axes, par exemple en sélectionnant
+            // un clip, ce qui fait apparaître l'inspecteur et le lecteur) : par moments le bord gauche de ce panneau
+            // s'affiche rogné de quelques points, le temps d'un rafraîchissement — intermittent, pas lié de façon stable
+            // à une marge précise (essayé jusqu'à 80 pt sans l'éliminer de façon fiable), donc vraisemblablement un
+            // problème de composition d'image côté AppKit plutôt que notre mise en page. On n'en fait pas plus ici :
+            // se rattraper tout seul semble être le comportement normal (prochain rafraîchissement).
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(L("sidebar.volumes").uppercased()).font(.system(size: 10.5)).tracking(0.8)
+                        .foregroundColor(Socle.subtle).padding(.bottom, 4)
+                    ForEach(model.volumeNodes, id: \.url) { node in FolderRow(node: node, model: model) }
+                }.padding(.horizontal, 12).padding(.bottom, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .background(Socle.surface)
     }
