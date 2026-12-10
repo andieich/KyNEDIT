@@ -79,6 +79,9 @@ struct InspectorPanel: View {
                         if i.width > 0 { row(L("info.resolution"), "\(i.width) × \(i.height)") }
                         if !i.codec.isEmpty { row(L("info.codec"), i.codec) }
                         if i.duration > 0 { row(L("info.duration"), PlayerModel.timecode(i.duration, fps: i.fps > 0 ? i.fps : 25)) }
+                        if let iso = i.iso { row(L("info.iso"), iso) }
+                        if let shutter = i.shutter { row(L("info.shutter"), shutter) }
+                        if let aperture = i.aperture { row(L("info.aperture"), aperture) }
                     }
                     row(L("info.size"), ByteCountFormatter.string(fromByteCount: clip.size, countStyle: .file))
                     row(L("info.modified"), Date(timeIntervalSince1970: clip.mtime).formatted(date: .abbreviated, time: .shortened))

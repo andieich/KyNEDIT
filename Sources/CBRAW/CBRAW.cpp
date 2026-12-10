@@ -6,6 +6,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -18,6 +19,14 @@ struct DecodeCtx {
     uint32_t capacity = 0;
     uint32_t width = 0, height = 0;
     BlackmagicRawResolutionScale scale = blackmagicRawResolutionScaleFull;
+    // Si renseigné : le job ne décode pas l'image, il lit juste des métadonnées PAR IMAGE (ex. « iso »,
+    // « shutter_value », « aperture » - voir braw_frame_camera_settings) sur l'IBlackmagicRawFrame obtenu
+    // par la lecture - ces clés-là n'existent que là, pas sur IBlackmagicRawClip::GetMetadata (qui, lui,
+    // ne voit que les métadonnées par CLIP comme "camera_type" ou "reel_name"). Toutes lues en un seul job
+    // (une seule lecture d'image) plutôt qu'un job par clé.
+    bool metadataOnly = false;
+    std::vector<std::string> metaKeys;
+    std::vector<std::string> metaValues;   // même index que metaKeys ; vide si la clé est absente
 
     void finish(HRESULT r) {
         std::lock_guard<std::mutex> g(m);
@@ -28,12 +37,52 @@ struct DecodeCtx {
 
 bool sameIID(REFIID a, REFIID b) { return memcmp(&a, &b, sizeof(CFUUIDBytes)) == 0; }
 
+std::string cfToUTF8(CFStringRef s) {
+    if (!s) return {};
+    char buf[512];
+    if (CFStringGetCString(s, buf, sizeof(buf), kCFStringEncodingUTF8)) return buf;
+    return {};
+}
+
+/// Convertit une Variant du SDK en texte quel que soit son type réel, sans unité ajoutée - celle-ci, quand
+/// la clé en a une (ex. « f4.8 », « 180° », « 31mm »), est déjà dans la chaîne écrite par la caméra (type
+/// blackmagicRawVariantTypeString). Faux pour un tableau (ex. courbes de distorsion d'objectif) : pas une
+/// métadonnée caméra scalaire affichable telle quelle.
+bool variantToString(const Variant& v, std::string& out) {
+    switch (v.vt) {
+        case blackmagicRawVariantTypeU8: out = std::to_string((int)v.iVal); return true;
+        case blackmagicRawVariantTypeS16: out = std::to_string(v.iVal); return true;
+        case blackmagicRawVariantTypeU16: out = std::to_string(v.uiVal); return true;
+        case blackmagicRawVariantTypeS32: out = std::to_string(v.intVal); return true;
+        case blackmagicRawVariantTypeU32: out = std::to_string(v.uintVal); return true;
+        case blackmagicRawVariantTypeFloat32: out = std::to_string(v.fltVal); return true;
+        case blackmagicRawVariantTypeFloat64: out = std::to_string(v.dblVal); return true;
+        case blackmagicRawVariantTypeString: out = cfToUTF8(v.bstrVal); return true;
+        default: return false;
+    }
+}
+
 class Callback : public IBlackmagicRawCallback {
 public:
     void ReadComplete(IBlackmagicRawJob* job, HRESULT result, IBlackmagicRawFrame* frame) override {
         DecodeCtx* ctx = nullptr;
         job->GetUserData((void**)&ctx);
         if (!ctx) return;
+        if (ctx->metadataOnly) {
+            ctx->metaValues.assign(ctx->metaKeys.size(), std::string());
+            if (SUCCEEDED(result)) {
+                for (size_t i = 0; i < ctx->metaKeys.size(); i++) {
+                    CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, ctx->metaKeys[i].c_str(), kCFStringEncodingUTF8);
+                    Variant v; VariantInit(&v);
+                    std::string text;
+                    if (SUCCEEDED(frame->GetMetadata(cfKey, &v)) && variantToString(v, text)) ctx->metaValues[i] = text;
+                    VariantClear(&v);
+                    CFRelease(cfKey);
+                }
+            }
+            ctx->finish(result);
+            return;
+        }
         IBlackmagicRawJob* decode = nullptr;
         if (SUCCEEDED(result)) result = frame->SetResourceFormat(blackmagicRawResourceFormatBGRAU8);
         if (SUCCEEDED(result)) result = frame->SetResolutionScale(ctx->scale);
@@ -74,13 +123,6 @@ public:
 private:
     std::atomic<ULONG> refs{1};
 };
-
-std::string cfToUTF8(CFStringRef s) {
-    if (!s) return {};
-    char buf[512];
-    if (CFStringGetCString(s, buf, sizeof(buf), kCFStringEncodingUTF8)) return buf;
-    return {};
-}
 
 }  // namespace
 
@@ -150,6 +192,49 @@ int braw_camera(BRAWClip* c, char* out, uint32_t cap) {
     if (!c || FAILED(c->clip->GetCameraType(&s))) return -1;
     std::string t = cfToUTF8(s);
     strncpy(out, t.c_str(), cap - 1); out[cap - 1] = 0;
+    return 0;
+}
+
+int braw_metadata_string(BRAWClip* c, const char* key, char* out, uint32_t cap) {
+    if (!c || !key) return -1;
+    CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, key, kCFStringEncodingUTF8);
+    Variant v; VariantInit(&v);
+    HRESULT r = c->clip->GetMetadata(cfKey, &v);
+    CFRelease(cfKey);
+    std::string text;
+    bool ok = SUCCEEDED(r) && variantToString(v, text) && !text.empty();
+    VariantClear(&v);
+    if (!ok) return -1;
+    strncpy(out, text.c_str(), cap - 1); out[cap - 1] = 0;
+    return 0;
+}
+
+/// Réglages caméra au sens propre (ISO, obturation, ouverture) : ils vivent sur l'image elle-même, pas sur
+/// le clip - voir le sample ExtractMetadata du SDK, dont la section « Frame N Metadata » (clés "iso",
+/// "shutter_value", "aperture") est distincte de sa « Clip Metadata » (clés comme "camera_type",
+/// "reel_name", lues elles par braw_metadata_string). Lit l'image `frame` (0 suffit : ces réglages ne
+/// changent normalement pas pendant un plan) en un seul job de lecture (voir DecodeCtx::metadataOnly),
+/// sans décoder l'image - les trois en une seule lecture plutôt qu'une par clé. `out` : au moins 3×`cap`
+/// octets, un bloc de `cap` par champ (iso, shutter, aperture dans cet ordre) ; chaîne vide si absente.
+int braw_frame_camera_settings(BRAWClip* c, uint64_t frame, char* out, uint32_t cap) {
+    if (!c) return -1;
+    std::lock_guard<std::mutex> guard(c->lock);
+    auto* ctx = new DecodeCtx();
+    ctx->metadataOnly = true; ctx->metaKeys = {"iso", "shutter_value", "aperture"};
+    IBlackmagicRawJob* job = nullptr;
+    HRESULT r = c->clip->CreateJobReadFrame(frame, &job);
+    if (SUCCEEDED(r)) { job->SetUserData(ctx); r = job->Submit(); job->Release(); }
+    if (FAILED(r)) { delete ctx; return -2; }
+    std::unique_lock<std::mutex> lk(ctx->m);
+    if (!ctx->cv.wait_for(lk, std::chrono::seconds(60), [&] { return ctx->done; })) return -3;
+    HRESULT result = ctx->result;
+    std::vector<std::string> values = ctx->metaValues;
+    lk.unlock();
+    delete ctx;
+    if (FAILED(result)) return -4;
+    for (size_t i = 0; i < values.size() && i < 3; i++) {
+        strncpy(out + i * cap, values[i].c_str(), cap - 1); out[i * cap + cap - 1] = 0;
+    }
     return 0;
 }
 

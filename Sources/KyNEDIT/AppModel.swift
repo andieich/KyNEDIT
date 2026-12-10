@@ -5,9 +5,17 @@ import AppKit
 /// Colonnes de la vue liste. `name` est toujours affichée (pas dans le menu de choix) ; les autres se
 /// montrent/cachent et servent aussi de clé de tri, pour la grille comme pour la liste (`AppModel.sorted`).
 enum ListColumn: String, CaseIterable, Identifiable {
-    case name, kind, size, date, rating, label, tags
+    case name, kind, size, date, rating, label, tags, resolution, frameRate, codec, duration, iso, shutter, aperture
     var id: String { rawValue }
-    var titleKey: String { switch self { case .name: "list.name"; case .kind: "list.type"; case .size: "list.size"; case .date: "list.date"; case .rating: "list.rating"; case .label: "list.label"; case .tags: "list.tags" } }
+    var titleKey: String {
+        switch self {
+        case .name: "list.name"; case .kind: "list.type"; case .size: "list.size"; case .date: "list.date"
+        case .rating: "list.rating"; case .label: "list.label"; case .tags: "list.tags"
+        // Réutilisent les clés déjà traduites de l'inspecteur/des filtres (même sens) plutôt que d'en dupliquer de nouvelles.
+        case .resolution: "info.resolution"; case .frameRate: "filter.fps"; case .codec: "info.codec"; case .duration: "info.duration"
+        case .iso: "info.iso"; case .shutter: "info.shutter"; case .aperture: "info.aperture"
+        }
+    }
 }
 
 @MainActor @Observable
@@ -96,7 +104,11 @@ final class AppModel {
     /// confondait avec l'absence de marge, à largeur strictement ajustée au contenu).
     var columnWidths: [ListColumn: CGFloat] = AppModel.loadColumnWidths() { didSet { AppModel.saveColumnWidths(columnWidths) } }
     private static func defaultColumnWidth(_ c: ListColumn) -> CGFloat {
-        switch c { case .name: 0; case .kind: 98; case .size: 98; case .date: 148; case .rating: 118; case .label: 66; case .tags: 168 }
+        switch c {
+        case .name: 0; case .kind: 98; case .size: 98; case .date: 148; case .rating: 118; case .label: 66; case .tags: 168
+        case .resolution: 100; case .frameRate: 76; case .codec: 150; case .duration: 90
+        case .iso: 70; case .shutter: 90; case .aperture: 80
+        }
     }
     /// `nil` pour `name` tant qu'elle n'a jamais été redimensionnée à la main : elle remplit alors l'espace
     /// restant (largeur flexible). Une fois glissée une fois, elle se fige comme les autres colonnes.
@@ -137,6 +149,15 @@ final class AppModel {
         case .rating: return list.sorted { cmp(metaFor($0).rating, metaFor($1).rating) }
         case .label: return list.sorted { cmp(metaFor($0).color, metaFor($1).color) }
         case .tags: return list.sorted { cmp(metaFor($0).tags.joined(separator: ","), metaFor($1).tags.joined(separator: ",")) }
+        // En-têtes pas encore lus (voir `infoCache`) : 0, toujours en dernier croissant - comme une taille ou
+        // une date inconnue n'arriverait de toute façon jamais ici (`Clip` les a toujours).
+        case .resolution: return list.sorted { cmp(infoCache[$0.path]?.height ?? 0, infoCache[$1.path]?.height ?? 0) }
+        case .frameRate: return list.sorted { cmp(infoCache[$0.path]?.fps ?? 0, infoCache[$1.path]?.fps ?? 0) }
+        case .codec: return list.sorted { cmp(infoCache[$0.path]?.codec ?? "", infoCache[$1.path]?.codec ?? "") }
+        case .duration: return list.sorted { cmp(infoCache[$0.path]?.duration ?? 0, infoCache[$1.path]?.duration ?? 0) }
+        case .iso: return list.sorted { cmp(Int(infoCache[$0.path]?.iso ?? "") ?? 0, Int(infoCache[$1.path]?.iso ?? "") ?? 0) }
+        case .shutter: return list.sorted { cmp(infoCache[$0.path]?.shutter ?? "", infoCache[$1.path]?.shutter ?? "") }
+        case .aperture: return list.sorted { cmp(infoCache[$0.path]?.aperture ?? "", infoCache[$1.path]?.aperture ?? "") }
         }
     }
     /// Vrai pendant que la visionneuse plein écran est ouverte : les flèches gauche/droite changent de clip au lieu d'avancer image par image.
@@ -147,20 +168,37 @@ final class AppModel {
     /// (redimensionnement du panneau, sélection, déploiement d'un dossier) pour forcer cette reconstruction.
     var layoutToken = 0
     private var probeTask: Task<Void, Never>?
+    /// En-têtes déjà lus (durée/résolution/cadence/codec), par chemin : alimente les colonnes Résolution,
+    /// Cadence, Codec et Durée de la vue liste sans sonder chaque clip au moment de l'affichage. Repeuplé en
+    /// bloc (une seule requête, voir `refresh()`) à chaque rafraîchissement depuis ce que le catalogue connaît
+    /// déjà, puis complété au fil de l'eau par `probeMissing()` pour les clips encore jamais sondés.
+    var infoCache: [String: MediaInfo] = [:]
 
-    /// Lit en arrière-plan les en-têtes des vidéos du dossier (quelques-unes à la fois) pour que les filtres de résolution et de cadence les voient.
+    /// Lit en arrière-plan les en-têtes des vidéos du dossier qui ne le sont pas encore (quelques-unes à la
+    /// fois) : pour que les filtres de résolution/cadence les voient, mais aussi, depuis que la vue liste peut
+    /// afficher ces colonnes, pour que celle-ci finisse par les montrer même sans qu'un filtre soit actif -
+    /// plus seulement sur `heightMin`/`fpsFilter` comme avant. Déclenché à l'ouverture d'un dossier et à la fin
+    /// de son analyse (voir `open`), jamais par `refresh()` lui-même (qui, lui, tourne à chaque frappe de
+    /// recherche) pour ne pas relancer une passe de sonde à chaque filtre tapé.
     func probeMissing() {
-        guard let root, heightMin > 0 || fpsFilter > 0 else { return }
+        guard let root else { return }
         probeTask?.cancel()
         let catalog = catalog, path = root.path
         probeTask = Task {
             let todo = await catalog.unprobed(root: path)
             var done = 0
-            await withTaskGroup(of: Void.self) { g in
+            await withTaskGroup(of: (String, MediaInfo)?.self) { g in
                 var it = todo.makeIterator(), running = 0
-                func next() { if let c = it.next() { running += 1; g.addTask { if let i = await Prober.probe(c) { await catalog.saveInfo(i, path: c.path, mtime: c.mtime) } } } }
+                func next() { if let c = it.next() { running += 1; g.addTask { guard let i = await Prober.probe(c) else { return nil }; await catalog.saveInfo(i, path: c.path, mtime: c.mtime); return (c.path, i) } } }
                 for _ in 0..<6 { next() }
-                while running > 0 { await g.next(); running -= 1; done += 1; if Task.isCancelled { g.cancelAll(); return }; next(); if done % 20 == 0 { refresh() } }
+                while running > 0 {
+                    guard let result = await g.next() else { break }
+                    running -= 1; done += 1
+                    if let (p, i) = result { infoCache[p] = i }
+                    if Task.isCancelled { g.cancelAll(); return }
+                    next()
+                    if done % 20 == 0 { refresh() }
+                }
             }
             if !Task.isCancelled { refresh() }
         }
@@ -505,7 +543,7 @@ final class AppModel {
     func open(_ url: URL) {
         scanTask?.cancel()
         revealInTree(url)
-        root = url; clips = []; scanned = 0; lastRefresh = 0; scanning = true
+        root = url; clips = []; infoCache = [:]; scanned = 0; lastRefresh = 0; scanning = true
         scanCounter += 1
         let id = scanCounter, catalog = catalog
         let metaRoot = url.path
@@ -516,6 +554,7 @@ final class AppModel {
             if sortColumn == .rating || sortColumn == .label || sortColumn == .tags { clips = sorted(clips) }
         }
         refresh() // affiche tout de suite ce que le catalogue connaît déjà
+        probeMissing() // et sonde en arrière-plan ce qu'il ne connaît pas encore, pour les colonnes Résolution/Cadence/Codec/Durée
         scanTask = Task {
             let t0 = Date()
             let stats = await MediaScanner.scan(root: url, catalog: catalog, scanID: id) { n in
@@ -526,6 +565,7 @@ final class AppModel {
             }
             scanning = false
             refresh()
+            probeMissing() // de nouveaux fichiers ont pu apparaître pendant l'analyse
             if let out = ProcessInfo.processInfo.environment["KYNEDIT_THUMBS"] { // banc d'essai des vignettes (essais uniquement)
                 let sample = Array(await catalog.list(root: url.path, query: "").filter { $0.kind == .video }.prefix(200))
                 var lines = "clips vidéo testés : \(sample.count)\n"
@@ -573,8 +613,12 @@ final class AppModel {
             if Task.isCancelled { return }
             async let listed = catalog.list(root: path, query: q, ratingMin: rMin, color: colorF, minHeight: hMin, fps: fpsF, tag: tagF, recursive: recursive)
             async let tags = catalog.allTags(root: path)
+            // Repeuplé ici (une seule requête, tout ce que le catalogue sait déjà sous ce dossier) plutôt que
+            // sondé clip par clip au moment de l'affichage : couvre aussi bien ce que `probeMissing()` vient
+            // de lire que ce qu'une autre voie (ex. les vignettes de la grille) a pu écrire au catalogue.
+            async let info = catalog.allInfo(root: path)
             let result = await listed
-            if !Task.isCancelled { clips = sorted(result); availableTags = await tags }
+            if !Task.isCancelled { clips = sorted(result); availableTags = await tags; infoCache = await info }
             if selected == nil, let name = ProcessInfo.processInfo.environment["KYNEDIT_SELECT"], let c = result.first(where: { $0.name.contains(name) }) {
                 select(c) // sélection automatique pour les essais
                 try? await Task.sleep(for: .seconds(1))

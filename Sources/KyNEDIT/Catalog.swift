@@ -72,6 +72,12 @@ actor Catalog {
             "CREATE TABLE IF NOT EXISTS probe(path TEXT PRIMARY KEY, mtime REAL NOT NULL, duration REAL, width INTEGER, height INTEGER, fps REAL, codec TEXT)",
             "CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(name, content='files', content_rowid='rowid', tokenize='unicode61')",
         ] { sqlite3_exec(handle, sql, nil, nil, nil) }
+        // Ajoutées depuis la création de `probe` ci-dessus : sur une base déjà existante, `CREATE TABLE IF NOT
+        // EXISTS` ne les ajouterait pas tout seul. Erreur ignorée (comme partout ailleurs ici) si la colonne
+        // existe déjà - c'est le cas normal à partir du deuxième lancement.
+        for sql in ["ALTER TABLE probe ADD COLUMN iso TEXT", "ALTER TABLE probe ADD COLUMN shutter TEXT", "ALTER TABLE probe ADD COLUMN aperture TEXT"] {
+            sqlite3_exec(handle, sql, nil, nil, nil)
+        }
     }
 
 
@@ -152,20 +158,43 @@ actor Catalog {
     /// En-têtes déjà lus pour ce fichier (valables tant que sa date n'a pas changé).
     func info(path: String, mtime: Double) -> MediaInfo? {
         var st: OpaquePointer?
-        sqlite3_prepare_v2(db, "SELECT duration,width,height,fps,codec FROM probe WHERE path=? AND mtime=?", -1, &st, nil)
+        sqlite3_prepare_v2(db, "SELECT duration,width,height,fps,codec,iso,shutter,aperture FROM probe WHERE path=? AND mtime=?", -1, &st, nil)
         sqlite3_bind_text(st, 1, path, -1, transient); sqlite3_bind_double(st, 2, mtime)
         defer { sqlite3_finalize(st) }
         guard sqlite3_step(st) == SQLITE_ROW else { return nil }
         return MediaInfo(duration: sqlite3_column_double(st, 0), width: Int(sqlite3_column_int(st, 1)), height: Int(sqlite3_column_int(st, 2)),
-                         fps: sqlite3_column_double(st, 3), codec: sqlite3_column_text(st, 4).map { String(cString: $0) } ?? "")
+                         fps: sqlite3_column_double(st, 3), codec: sqlite3_column_text(st, 4).map { String(cString: $0) } ?? "",
+                         iso: sqlite3_column_text(st, 5).map { String(cString: $0) }, shutter: sqlite3_column_text(st, 6).map { String(cString: $0) },
+                         aperture: sqlite3_column_text(st, 7).map { String(cString: $0) })
+    }
+
+    /// En-têtes déjà lus pour TOUS les clips sous `root` (une seule requête, jointure sur `mtime` pour écarter
+    /// un en-tête périmé) : alimente les colonnes Résolution/Cadence/Codec/Durée de la vue liste sans sonder
+    /// chaque clip un par un au moment de l'affichage (voir AppModel.infoCache).
+    func allInfo(root: String) -> [String: MediaInfo] {
+        var out: [String: MediaInfo] = [:]
+        var st: OpaquePointer?
+        sqlite3_prepare_v2(db, "SELECT f.path,p.duration,p.width,p.height,p.fps,p.codec,p.iso,p.shutter,p.aperture FROM files f JOIN probe p ON p.path=f.path AND p.mtime=f.mtime WHERE (f.folder=? OR f.folder LIKE ? ESCAPE '\\')", -1, &st, nil)
+        sqlite3_bind_text(st, 1, root, -1, transient); sqlite3_bind_text(st, 2, Catalog.likePattern(root), -1, transient)
+        while sqlite3_step(st) == SQLITE_ROW {
+            out[String(cString: sqlite3_column_text(st, 0))] = MediaInfo(duration: sqlite3_column_double(st, 1), width: Int(sqlite3_column_int(st, 2)), height: Int(sqlite3_column_int(st, 3)),
+                             fps: sqlite3_column_double(st, 4), codec: sqlite3_column_text(st, 5).map { String(cString: $0) } ?? "",
+                             iso: sqlite3_column_text(st, 6).map { String(cString: $0) }, shutter: sqlite3_column_text(st, 7).map { String(cString: $0) },
+                             aperture: sqlite3_column_text(st, 8).map { String(cString: $0) })
+        }
+        sqlite3_finalize(st)
+        return out
     }
 
     func saveInfo(_ i: MediaInfo, path: String, mtime: Double) {
         var st: OpaquePointer?
-        sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO probe(path,mtime,duration,width,height,fps,codec) VALUES(?,?,?,?,?,?,?)", -1, &st, nil)
+        sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO probe(path,mtime,duration,width,height,fps,codec,iso,shutter,aperture) VALUES(?,?,?,?,?,?,?,?,?,?)", -1, &st, nil)
         sqlite3_bind_text(st, 1, path, -1, transient); sqlite3_bind_double(st, 2, mtime)
         sqlite3_bind_double(st, 3, i.duration); sqlite3_bind_int(st, 4, Int32(i.width)); sqlite3_bind_int(st, 5, Int32(i.height))
         sqlite3_bind_double(st, 6, i.fps); sqlite3_bind_text(st, 7, i.codec, -1, transient)
+        for (idx, v) in [(8, i.iso), (9, i.shutter), (10, i.aperture)] {
+            if let v { sqlite3_bind_text(st, Int32(idx), v, -1, transient) } else { sqlite3_bind_null(st, Int32(idx)) }
+        }
         sqlite3_step(st); sqlite3_finalize(st)
     }
 

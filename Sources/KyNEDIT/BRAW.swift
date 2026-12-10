@@ -13,6 +13,12 @@ protocol RawDecoder: AnyObject, Sendable {
     var audio: (channels: Int, rate: Int, bits: Int, samples: Int)? { get }
     var codecName: String { get }
     var cameraName: String { get }
+    /// Réglages caméra au moment de la prise, si le format RAW les expose (voir `MediaInfo.iso`) : nil par
+    /// défaut (voir l'extension plus bas), redéfini seulement là où un pont existe réellement vers le SDK
+    /// du fabricant (Blackmagic RAW pour l'instant).
+    var iso: String? { get }
+    var shutter: String? { get }
+    var aperture: String? { get }
     /// Décode une image en BGRA 8 bits (échelle 0 pleine, 1 moitié, 2 quart, 3 huitième) dans `buffer`.
     func decode(_ frame: Int, scale: Int, into buffer: UnsafeMutablePointer<UInt8>, capacity: Int) -> (width: Int, height: Int)?
     /// Échantillons audio PCM entrelacés (petit-boutiste, `bits` bits par échantillon).
@@ -21,7 +27,10 @@ protocol RawDecoder: AnyObject, Sendable {
 
 extension RawDecoder {
     var duration: Double { fps > 0 ? Double(frameCount) / fps : 0 }
-    var mediaInfo: MediaInfo { MediaInfo(duration: duration, width: width, height: height, fps: fps, codec: codecName) }
+    var mediaInfo: MediaInfo { MediaInfo(duration: duration, width: width, height: height, fps: fps, codec: codecName, iso: iso, shutter: shutter, aperture: aperture) }
+    var iso: String? { nil }
+    var shutter: String? { nil }
+    var aperture: String? { nil }
 
     /// Taille d'une image à l'échelle `scale`.
     func size(scale: Int) -> (Int, Int) { let d = 1 << scale; return (max(1, width / d), max(1, height / d)) }
@@ -88,6 +97,25 @@ final class BRAWClipHandle: RawDecoder, @unchecked Sendable {
         var buf = [CChar](repeating: 0, count: 256)
         return braw_camera(ptr, &buf, 256) == 0 ? String(cString: buf) : ""
     }
+
+    /// Réglages caméra vus sur de vrais clips Blackmagic Pocket Cinema Camera 4K, lus sur l'image 0 (pas
+    /// sur le clip : voir CBRAW.cpp:braw_frame_camera_settings) en une seule lecture plutôt qu'une par
+    /// champ - "iso" en nombre brut (ex. "8000"), "aperture" et "shutter_value" déjà mis en forme par la
+    /// caméra elle-même (ex. "f4.8", "180°"), pas besoin de reformater ici. Mis en cache (calculé une
+    /// seule fois par ouverture de clip) puisque `mediaInfo` lit les trois champs à chaque appel.
+    private lazy var cameraSettings: (iso: String?, shutter: String?, aperture: String?) = {
+        let cap = 64
+        var buf = [CChar](repeating: 0, count: cap * 3)
+        guard braw_frame_camera_settings(ptr, 0, &buf, UInt32(cap)) == 0 else { return (nil, nil, nil) }
+        func field(_ i: Int) -> String? {
+            let s = buf.withUnsafeBufferPointer { String(cString: $0.baseAddress! + i * cap) }
+            return s.isEmpty ? nil : s
+        }
+        return (field(0), field(1), field(2))
+    }()
+    var iso: String? { cameraSettings.iso }
+    var shutter: String? { cameraSettings.shutter }
+    var aperture: String? { cameraSettings.aperture }
 
     func timecode(_ frame: Int) -> String {
         var buf = [CChar](repeating: 0, count: 32)

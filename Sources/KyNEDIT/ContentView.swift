@@ -753,6 +753,7 @@ struct ClipList: View {
         var maxContent: CGFloat = c == .label ? 9 : 0
         for clip in model.clips {
             let m = model.meta[clip.path]
+            let i = model.infoCache[clip.path]
             let text: String
             switch c {
             case .name: text = clip.name
@@ -762,6 +763,13 @@ struct ClipList: View {
             case .rating: text = (m?.rating ?? 0) > 0 ? String(repeating: "★", count: m?.rating ?? 0) : "–"
             case .label: text = ""
             case .tags: text = (m?.tags ?? []).joined(separator: ", ")
+            case .resolution: text = (i?.width ?? 0) > 0 ? "\(i!.width)×\(i!.height)" : ""
+            case .frameRate: text = (i?.fps ?? 0) > 0 ? fpsText(i!.fps) : ""
+            case .codec: text = i?.codec ?? ""
+            case .duration: text = (i?.duration ?? 0) > 0 ? PlayerModel.timecode(i!.duration, fps: (i?.fps ?? 0) > 0 ? i!.fps : 25) : ""
+            case .iso: text = i?.iso ?? ""
+            case .shutter: text = i?.shutter ?? ""
+            case .aperture: text = i?.aperture ?? ""
             }
             maxContent = max(maxContent, width(text, rowFont))
         }
@@ -806,6 +814,33 @@ struct ClipList: View {
                 .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         case .tags:
             Text((m?.tags ?? []).joined(separator: ", ")).lineLimit(1).foregroundColor(Socle.muted)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+        // Les quatre suivantes viennent de `model.infoCache` (voir AppModel.probeMissing/refresh), pas de
+        // `Clip` lui-même : vide tant que l'en-tête de ce clip n'a pas encore été lu, plutôt qu'un espace
+        // réservé qui laisserait croire à une valeur réelle (ex. 0×0, 0 i/s).
+        case .resolution:
+            let i = model.infoCache[clip.path]
+            Text((i?.width ?? 0) > 0 ? "\(i!.width)×\(i!.height)" : "").lineLimit(1).foregroundColor(Socle.muted)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+        case .frameRate:
+            let i = model.infoCache[clip.path]
+            Text((i?.fps ?? 0) > 0 ? fpsText(i!.fps) : "").lineLimit(1).foregroundColor(Socle.muted)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+        case .codec:
+            Text(model.infoCache[clip.path]?.codec ?? "").lineLimit(1).foregroundColor(Socle.muted)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+        case .duration:
+            let i = model.infoCache[clip.path]
+            Text((i?.duration ?? 0) > 0 ? PlayerModel.timecode(i!.duration, fps: (i?.fps ?? 0) > 0 ? i!.fps : 25) : "").lineLimit(1).foregroundColor(Socle.muted)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+        case .iso:
+            Text(model.infoCache[clip.path]?.iso ?? "").lineLimit(1).foregroundColor(Socle.muted)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+        case .shutter:
+            Text(model.infoCache[clip.path]?.shutter ?? "").lineLimit(1).foregroundColor(Socle.muted)
+                .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
+        case .aperture:
+            Text(model.infoCache[clip.path]?.aperture ?? "").lineLimit(1).foregroundColor(Socle.muted)
                 .padding(.leading, cellLeadingGap).padding(.trailing, cellTrailingGap).frame(width: model.width(for: c), alignment: .leading)
         }
     }
