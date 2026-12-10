@@ -156,9 +156,14 @@ struct ContentView: View {
         // replié, ou revenir sur cet onglet après être passé par un autre (voir plus bas), doit lui aussi
         // retrouver sa taille plutôt que celle, quelconque, où NSSplitView l'aurait laissé la dernière fois
         // qu'il existait.
-        .onChange(of: model.showSidebar) { _, visible in if visible { pinSidebarDefault() } }
-        .onChange(of: model.showPlayer && model.selected != nil) { _, visible in if visible { pinPlayerDefaults() } }
-        .onChange(of: model.showInspector && model.selected != nil) { _, visible in if visible { pinInspectorDefault() } }
+        // Second appel différé : même correctif que le changement d'onglet plus bas (repinExplorer), pour la
+        // même raison - réinsérer un sous-panneau dans son NSSplitView (ici) reconstruit celui-ci tout autant
+        // qu'un aller-retour d'onglet, et un seul passage de fixage immédiat pouvait encore se faire écraser
+        // par la passe de mise en page corrective de SwiftUI juste après (symptôme observé : le panneau de
+        // dossiers réapparaissait bien plus large que sa largeur mémorisée).
+        .onChange(of: model.showSidebar) { _, visible in if visible { pinSidebarDefault(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.showSidebar { pinSidebarDefault() } } } }
+        .onChange(of: model.showPlayer && model.selected != nil) { _, visible in if visible { pinPlayerDefaults(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.showPlayer { pinPlayerDefaults() } } } }
+        .onChange(of: model.showInspector && model.selected != nil) { _, visible in if visible { pinInspectorDefault(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.showInspector { pinInspectorDefault() } } } }
         // `selectedInfo` arrive après coup (sondage du fichier lancé dans une tâche async, voir AppModel.select) -
         // quasiment toujours encore nil au moment où pinPlayerDefaults() s'exécute juste au-dessus, d'où ce
         // second appel une fois l'info réellement là pour rattraper le rapport natif du clip.
@@ -500,7 +505,7 @@ struct ClipList: View {
                 // seulement si au moins un filtre est actif, pour ne pas alourdir l'en-tête sinon.
                 if model.filtersActive { activeFilterChips }
             }.padding(.horizontal, 16).padding(.vertical, 8)
-            if showFilterPanel { Divider().overlay(Color(hex: 0x2E2E2E)); filterPanel }
+            if showFilterPanel { Divider().overlay(Color(hex: 0x2E2E2E)); filterPanel; filterPanelResizeHandle }
             Divider().overlay(Color(hex: 0x2E2E2E))
             if model.gridMode {
                 if model.clips.isEmpty && !model.scanning {
@@ -583,7 +588,7 @@ struct ClipList: View {
         }
     }
     private func filterLabel(_ t: String, active: Bool) -> some View {
-        HStack(spacing: 4) { Text(t).lineLimit(1); Text("⌄").foregroundColor(Socle.subtle) }
+        Text(t).lineLimit(1).frame(minWidth: 50)
             .font(.system(size: 11)).foregroundColor(active ? Socle.accentText : Socle.muted).padding(.horizontal, 8).frame(height: 24).background(Socle.control, in: RoundedRectangle(cornerRadius: 4))
     }
     private var filters: some View {
@@ -612,8 +617,26 @@ struct ClipList: View {
                 ForEach(FilterField.allCases) { field in facetColumn(field) }
             }.padding(.horizontal, 16).padding(.vertical, 10)
         }
-        .frame(height: 150)
+        .frame(height: model.filterPanelHeight ?? 150)
         .background(Socle.sunken)
+    }
+
+    @State private var filterPanelDragStart: CGFloat?
+    /// Poignée de redimensionnement du panneau de filtre, à la souris comme les quatre panneaux macro de
+    /// l'Explorateur (voir AppModel.filterPanelHeight) - mais en simple glissière SwiftUI plutôt qu'une
+    /// poignée NSSplitView : ce panneau n'est pas l'un de ces quatre-là, juste un sous-élément de celui
+    /// grille/liste, pas besoin de toute la machine SplitObserverBag/pin* pour lui seul.
+    private var filterPanelResizeHandle: some View {
+        Rectangle().fill(Color(hex: 0x2E2E2E)).frame(height: 1)
+            .overlay(Rectangle().fill(Color.clear).frame(height: 7).contentShape(Rectangle()))
+            .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
+            .gesture(DragGesture(minimumDistance: 1)
+                .onChanged { v in
+                    let base = filterPanelDragStart ?? (model.filterPanelHeight ?? 150)
+                    if filterPanelDragStart == nil { filterPanelDragStart = base }
+                    model.filterPanelHeight = min(max(80, base + v.translation.height), 400)
+                }
+                .onEnded { _ in filterPanelDragStart = nil })
     }
 
     private func facetColumn(_ field: FilterField) -> some View {

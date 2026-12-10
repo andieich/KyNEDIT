@@ -111,6 +111,11 @@ final class AppModel {
     var inspectorWidth = UserDefaults.standard.object(forKey: "inspectorWidth") as? Double { didSet { UserDefaults.standard.set(inspectorWidth, forKey: "inspectorWidth") } }
     var playerHeight = UserDefaults.standard.object(forKey: "playerHeight") as? Double { didSet { UserDefaults.standard.set(playerHeight, forKey: "playerHeight") } }
     var previewWidth = UserDefaults.standard.object(forKey: "previewWidth") as? Double { didSet { UserDefaults.standard.set(previewWidth, forKey: "previewWidth") } }
+    /// Hauteur du panneau de filtre « à la Lightroom » (persistée) : nil tant qu'elle n'a jamais été réglée
+    /// à la main (voir ContentView.filterPanelResizeHandle), alors 150 pt par défaut - pas une poignée
+    /// NSSplitView comme les quatre ci-dessus (ce panneau n'est pas un des quatre panneaux macro de
+    /// l'Explorateur, juste un sous-élément du panneau grille/liste), donc une simple glissière SwiftUI suffit.
+    var filterPanelHeight = UserDefaults.standard.object(forKey: "filterPanelHeight") as? Double { didSet { UserDefaults.standard.set(filterPanelHeight, forKey: "filterPanelHeight") } }
     /// Colonnes visibles de la vue liste (persistées) ; `name` n'y figure jamais, elle est toujours affichée.
     var visibleColumns: Set<ListColumn> = AppModel.loadVisibleColumns() { didSet { UserDefaults.standard.set(visibleColumns.map { $0.rawValue }, forKey: "visibleColumns") } }
     private static func loadVisibleColumns() -> Set<ListColumn> {
