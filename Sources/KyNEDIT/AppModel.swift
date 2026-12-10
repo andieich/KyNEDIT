@@ -237,7 +237,17 @@ final class AppModel {
         }
     }
 
-    init() { thumbs = ThumbService(catalog: catalog); player = PlayerModel(catalog: catalog); atelier = AtelierModel(catalog: catalog); atelier.app = self; reloadVolumes() }
+    init() {
+        thumbs = ThumbService(catalog: catalog); player = PlayerModel(catalog: catalog); atelier = AtelierModel(catalog: catalog); atelier.app = self
+        reloadVolumes()
+        // Sans ça, une carte ou un disque branché après le lancement n'apparaît jamais dans la barre
+        // latérale tant qu'on n'a pas relancé l'appli - reloadVolumes() n'était appelé qu'une fois, ici,
+        // au démarrage.
+        let nc = NSWorkspace.shared.notificationCenter
+        for name: NSNotification.Name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.reloadVolumes() } }
+        }
+    }
 
     private var lastClickPath: String?
     private var lastClickTime: Date = .distantPast
