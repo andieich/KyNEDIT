@@ -691,6 +691,12 @@ struct ClipList: View {
                     .overlay(Circle().stroke(model.colorFilter == c ? Color.white : .clear, lineWidth: 1.5).padding(-3))
                     .contentShape(Rectangle().inset(by: -4)).onTapGesture { model.colorFilter = model.colorFilter == c ? 0 : c }
             }
+            // Comme les étoiles/couleurs juste avant : toujours visible, pas replié dans le panneau de filtre -
+            // ne montrer que la vidéo (images, audio comme avant une fois désactivé).
+            Image(systemName: model.videoOnly ? "video.fill" : "video")
+                .font(.system(size: 13)).foregroundColor(model.videoOnly ? Socle.accentText : Socle.subtle)
+                .contentShape(Rectangle().inset(by: -4)).onTapGesture { model.videoOnly.toggle() }
+                .help(L("filter.videosOnly"))
         }.padding(.trailing, 8)
     }
 
@@ -766,6 +772,7 @@ struct ClipList: View {
             }
             if model.ratingMin > 0 { chip(String(repeating: "★", count: model.ratingMin)) { model.ratingMin = 0 } }
             if model.colorFilter > 0 { chip(L("label.\(model.colorFilter)")) { model.colorFilter = 0 } }
+            if model.videoOnly { chip(L("filter.videosOnly")) { model.videoOnly = false } }
             Button(L("filter.reset")) { model.resetFilters() }.buttonStyle(.plain).font(.system(size: 11)).foregroundColor(Socle.accentText)
         }
     }

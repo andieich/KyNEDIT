@@ -50,6 +50,9 @@ final class AppModel {
     var meta: [String: ClipMeta] = [:]
     var ratingMin = 0 { didSet { refresh() } }
     var colorFilter = 0 { didSet { refresh() } }
+    /// Filtre toujours visible (à côté des étoiles/couleurs) : ne montrer que la vidéo, le reste (images, audio)
+    /// comme avant une fois désactivé.
+    var videoOnly = false { didSet { refresh() } }
     /// Filtres « à la Lightroom » : un ensemble de valeurs choisies par champ (vide = pas de filtre sur ce
     /// champ). Plusieurs valeurs dans un même champ se combinent en OU (ex. 1080p OU 4K), les champs entre
     /// eux en ET - comme le panneau de filtre par métadonnées de Lightroom. Remplace les anciens filtres à
@@ -62,10 +65,10 @@ final class AppModel {
     /// Inclut les sous-dossiers du dossier ouvert (vue à plat) ; désactivé par défaut, seul le dossier courant est listé.
     var includeSubfolders = false { didSet { refresh() } }
     /// Vrai si au moins un filtre (hors recherche libre) est actif : affiche les puces et le bouton de réinitialisation.
-    var filtersActive: Bool { ratingMin > 0 || colorFilter > 0 || fieldFilters.values.contains { !$0.isEmpty } }
+    var filtersActive: Bool { ratingMin > 0 || colorFilter > 0 || videoOnly || fieldFilters.values.contains { !$0.isEmpty } }
     /// Remet à zéro tous les filtres (note, étiquette, et chaque champ de `fieldFilters`) en un geste. La
     /// recherche libre (barre du haut) n'en fait pas partie : elle n'est pas affichée parmi les puces de filtre.
-    func resetFilters() { ratingMin = 0; colorFilter = 0; fieldFilters = [:] }
+    func resetFilters() { ratingMin = 0; colorFilter = 0; videoOnly = false; fieldFilters = [:] }
     /// Valeur(s) de `clip` pour `field`, sous la forme affichée (celle montrée dans la colonne liste /
     /// l'inspecteur) : c'est aussi ce qui sert de clé de filtre, pour que cliquer une valeur du panneau de
     /// filtre et lire la même valeur dans une colonne désignent sans ambiguïté la même chose. Plusieurs
@@ -677,7 +680,7 @@ final class AppModel {
     func refresh() {
         guard let root else { return }
         listTask?.cancel()
-        let q = query, catalog = catalog, path = root.path, rMin = ratingMin, colorF = colorFilter, recursive = includeSubfolders, fields = fieldFilters
+        let q = query, catalog = catalog, path = root.path, rMin = ratingMin, colorF = colorFilter, recursive = includeSubfolders, fields = fieldFilters, videosOnly = videoOnly
         listTask = Task {
             try? await Task.sleep(for: .milliseconds(120)) // regroupe les frappes
             if Task.isCancelled { return }
@@ -692,7 +695,10 @@ final class AppModel {
             // sondé clip par clip au moment de l'affichage : couvre aussi bien ce que `probeMissing()` vient
             // de lire que ce qu'une autre voie (ex. les vignettes de la grille) a pu écrire au catalogue.
             async let info = catalog.allInfo(root: path)
-            let result = await listed, newInfo = await info
+            let listedResult = await listed, newInfo = await info
+            // Comme note/étiquette ci-dessus (poussées en SQL) : filtré avant `baseClips`, pour que les décomptes
+            // du panneau de filtre reflètent eux aussi « vidéo seulement » une fois activé, pas juste la grille.
+            let result = videosOnly ? listedResult.filter { $0.kind == .video } : listedResult
             if !Task.isCancelled {
                 infoCache = newInfo
                 baseClips = result
