@@ -61,8 +61,16 @@ struct ContentView: View {
                         // tout au panneau sans plafond (grille/liste) - un panneau de dossiers ouvert en
                         // conséquence bien plus large que `idealWidth`. Une priorité plus haute le fait tenir
                         // sa taille pendant qu'un agrandissement profite à l'autre côté, sans plafond lui.
+                        // idealWidth = la largeur mémorisée (pas 220 en dur) : à la réinsertion de ce sous-
+                        // panneau après un masquage (il disparaît de la hiérarchie plutôt que d'être replié,
+                        // voir plus haut), SwiftUI calcule sa toute première position de poignée à partir de
+                        // CE chiffre-là, pas de celui qu'on repositionne après coup via pinSidebarDefault() -
+                        // sans ça, avec layoutPriority(1) ci-dessous, cette première passe lui donnait sa
+                        // largeur maximale (480) d'emblée, et notre repositionnement NSSplitView différé
+                        // n'arrivait qu'après, trop tard pour empêcher cette réapparition-là d'être vue trop
+                        // large (symptôme observé : s'aggravait d'un aller-retour à l'autre, jusqu'au plafond).
                         Sidebar(model: model)
-                            .frame(minWidth: 140, idealWidth: 220, maxWidth: 480)
+                            .frame(minWidth: 140, idealWidth: model.sidebarWidth ?? 220, maxWidth: 480)
                             .layoutPriority(1)
                     }
                     VSplitView {
@@ -91,8 +99,10 @@ struct ContentView: View {
                                 // layoutPriority : même correctif que le panneau de dossiers ci-dessus, pour la
                                 // même raison - sans lui, l'inspecteur grandirait lui aussi lors d'un
                                 // agrandissement de fenêtre plutôt que de laisser tout profiter à la grille/liste.
+                                // idealWidth mémorisé : même correctif que pour le panneau de dossiers plus
+                                // haut (voir le commentaire là-bas) pour la même réinsertion-après-masquage.
                                 InspectorPanel(model: model, clip: sel)
-                                    .frame(minWidth: 220, idealWidth: 276, maxWidth: 420)
+                                    .frame(minWidth: 220, idealWidth: model.inspectorWidth ?? 276, maxWidth: 420)
                                     .layoutPriority(1)
                             }
                         }
@@ -101,8 +111,10 @@ struct ContentView: View {
                             // layoutPriority : pareil, à la verticale cette fois - sans lui, le lecteur grandirait
                             // lui aussi lors d'un agrandissement de fenêtre plutôt que de laisser tout profiter à
                             // la rangée grille/liste + inspecteur au-dessus de lui.
+                            // idealHeight mémorisée : même correctif que pour le panneau de dossiers plus haut
+                            // (voir le commentaire là-bas) pour la même réinsertion-après-masquage.
                             PlayerPanel(model: model)
-                                .frame(minHeight: 220, idealHeight: 300, maxHeight: .infinity)
+                                .frame(minHeight: 220, idealHeight: model.playerHeight ?? 300, maxHeight: .infinity)
                                 .layoutPriority(1)
                         }
                     }
@@ -148,14 +160,25 @@ struct ContentView: View {
         // replié, ou revenir sur cet onglet après être passé par un autre (voir plus bas), doit lui aussi
         // retrouver sa taille plutôt que celle, quelconque, où NSSplitView l'aurait laissé la dernière fois
         // qu'il existait.
-        // Second appel différé : même correctif que le changement d'onglet plus bas (repinExplorer), pour la
-        // même raison - réinsérer un sous-panneau dans son NSSplitView (ici) reconstruit celui-ci tout autant
-        // qu'un aller-retour d'onglet, et un seul passage de fixage immédiat pouvait encore se faire écraser
-        // par la passe de mise en page corrective de SwiftUI juste après (symptôme observé : le panneau de
-        // dossiers réapparaissait bien plus large que sa largeur mémorisée).
-        .onChange(of: model.showSidebar) { _, visible in if visible { pinSidebarDefault(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.showSidebar { pinSidebarDefault() } } } }
-        .onChange(of: model.showPlayer && model.selected != nil) { _, visible in if visible { pinPlayerDefaults(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.showPlayer { pinPlayerDefaults() } } } }
-        .onChange(of: model.showInspector && model.selected != nil) { _, visible in if visible { pinInspectorDefault(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.showInspector { pinInspectorDefault() } } } }
+        // Appels différés supplémentaires : même correctif que le changement d'onglet plus bas (repinExplorer),
+        // pour la même raison - réinsérer un sous-panneau dans son NSSplitView (ici) reconstruit celui-ci tout
+        // autant qu'un aller-retour d'onglet, et un seul passage de fixage immédiat pouvait encore se faire
+        // écraser par la passe de mise en page corrective de SwiftUI juste après (symptôme observé : le
+        // panneau de dossiers réapparaissait bien plus large que sa largeur mémorisée). Ici, le show/hide est
+        // en plus animé (withAnimation 0,2 s, voir plus haut) : son cortège de passes de mise en page peut
+        // déborder du délai de 0,2 s qui suffisait pour un aller-retour d'onglet (non animé), d'où ce troisième
+        // appel, plus tardif, en filet de sécurité - chacun des trois repousse aussi le délai de grâce de
+        // l'observateur (voir SplitObserverBag.observe plus bas), donc rien de tout cela ne se fait capter en
+        // retour comme un vrai glisser de l'utilisateur.
+        // extendGrace AVANT pin*Default() et de façon synchrone (pas dans son DispatchQueue.main.async) :
+        // voir SplitObserverBag.extendGrace - réafficher un panneau réinsère son sous-panneau dans un
+        // NSSplitView déjà vivant, dont la toute première passe de mise en page (pouvant survenir avant même
+        // que pin*Default() n'ait la main) lui donne souvent, un instant, une largeur bien plus grande que
+        // prévue ; sans ce repoussement synchrone du délai de grâce ICI, cette passe-là pouvait se faire
+        // capter comme un vrai glisser et écraser la largeur mémorisée avant même notre propre fixage.
+        .onChange(of: model.showSidebar) { _, visible in if visible { splitObservers.extendGrace("sidebar"); pinSidebarDefault(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.showSidebar { pinSidebarDefault() } } ; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if model.showSidebar { pinSidebarDefault() } } } }
+        .onChange(of: model.showPlayer && model.selected != nil) { _, visible in if visible { splitObservers.extendGrace("playerHeight"); pinPlayerDefaults(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.showPlayer { pinPlayerDefaults() } } ; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if model.showPlayer { pinPlayerDefaults() } } } }
+        .onChange(of: model.showInspector && model.selected != nil) { _, visible in if visible { splitObservers.extendGrace("inspectorWidth"); pinInspectorDefault(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.showInspector { pinInspectorDefault() } } ; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if model.showInspector { pinInspectorDefault() } } } }
         // `selectedInfo` arrive après coup (sondage du fichier lancé dans une tâche async, voir AppModel.select) -
         // quasiment toujours encore nil au moment où pinPlayerDefaults() s'exécute juste au-dessus, d'où ce
         // second appel une fois l'info réellement là pour rattraper le rapport natif du clip.
@@ -195,7 +218,15 @@ struct ContentView: View {
             // suivant plutôt que de rester scrogneugneu indéfiniment.
             let w2 = min(max(140, model.sidebarWidth ?? 220), 480)
             split.setPosition(w2, ofDividerAt: 0)
-            splitObservers.observe("sidebar", split) { if split.subviews.count > 0 { model.sidebarWidth = min(max(140, Double(split.subviews[0].frame.width)), 480) } }
+            // count > 1, pas > 0 : ce NSSplitView, contrairement à ceux des trois autres poignées, reste le
+            // MÊME objet masqué ou non (voir plus haut, repinExplorer) - masquer le panneau de dossiers ne
+            // fait disparaître QUE son sous-panneau à lui, pas tout ce NSSplitView ; une fois caché, subviews[0]
+            // n'est donc plus le panneau de dossiers mais celui de la grille/liste à sa place, et une notification
+            // de redimensionnement reçue à ce moment-là (le masquage lui-même en déclenche une) écrivait la
+            // largeur, bien plus grande, de CE panneau-là dans sidebarWidth - d'où le panneau de dossiers
+            // réapparaissant toujours plus large d'un aller-retour à l'autre jusqu'au plafond de 480 pt, un seul
+            // cycle masquer/afficher y suffisant déjà.
+            splitObservers.observe("sidebar", split) { if split.subviews.count > 1 { model.sidebarWidth = min(max(140, Double(split.subviews[0].frame.width)), 480) } }
         }
     }
 
@@ -315,17 +346,34 @@ struct ContentView: View {
 @MainActor
 final class SplitObserverBag {
     private var tokens: [String: (token: NSObjectProtocol, split: NSSplitView)] = [:]
+    /// Instant jusqu'où ignorer les notifications de chaque rôle - voir plus bas pourquoi il faut le
+    /// pouvoir repousser même quand l'observateur existe déjà.
+    private var readyAt: [String: DispatchTime] = [:]
     func observe(_ role: String, _ split: NSSplitView, onChange: @escaping () -> Void) {
-        if let existing = tokens[role] {
-            if existing.split === split { return }
-            NotificationCenter.default.removeObserver(existing.token)
-        }
-        let readyAt = DispatchTime.now() + 0.5
-        let token = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification, object: split, queue: .main) { _ in
-            guard DispatchTime.now() >= readyAt else { return }
+        // Repoussé à chaque appel, pas seulement à la création de l'observateur : un pin*Default() (voir
+        // plus haut) rappelle cette méthode sur le MÊME NSSplitView à chaque réaffichage de panneau, pas
+        // seulement au lancement - sans ce repoussement, le délai de grâce ne jouait qu'une fois pour de
+        // bon dans toute la vie de l'app, et la correction de mise en page de SwiftUI qui suit notre propre
+        // repositionnement forcé (juste après) se faisait capter et réécrire aussitôt dans les préférences,
+        // ce qui faisait ressurgir le même panneau trop large à CHAQUE réaffichage passé le tout premier.
+        readyAt[role] = DispatchTime.now() + 0.5
+        if let existing = tokens[role], existing.split === split { return }
+        if let existing = tokens[role] { NotificationCenter.default.removeObserver(existing.token) }
+        let token = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification, object: split, queue: .main) { [weak self] _ in
+            guard let self, let deadline = self.readyAt[role], DispatchTime.now() >= deadline else { return }
             onChange()
         }
         tokens[role] = (token, split)
+    }
+    /// Repousse le délai de grâce d'un rôle tout seul, sans toucher à son observateur - à appeler bien AVANT
+    /// le pin*Default() qui suit (voir ses appelants) : réafficher un panneau réinsère son sous-panneau dans
+    /// un NSSplitView déjà vivant (voir pinSidebarDefault), dont la toute première passe de mise en page lui
+    /// donne souvent, le temps d'un instant, une largeur bien plus grande que prévu (la sienne entière, ou
+    /// presque) avant de se stabiliser - et cette passe-là peut survenir avant même que notre pin*Default(),
+    /// lui différé d'un cran (DispatchQueue.main.async), n'ait eu la main pour fixer le délai de grâce depuis
+    /// observe(). Le fixer ici, de façon synchrone, dès le changement de visibilité, ferme cette fenêtre.
+    func extendGrace(_ role: String, by seconds: Double = 0.8) {
+        readyAt[role] = DispatchTime.now() + seconds
     }
 }
 
