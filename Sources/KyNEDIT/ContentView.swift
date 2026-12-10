@@ -513,6 +513,13 @@ private struct ListContentHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
+/// Hauteur naturelle (non tronquée par le défilement) de la colonne de facette la plus haute - voir `facetColumn`
+/// et `filterPanelEffectiveHeight` : plusieurs colonnes la posent, on garde la plus grande des valeurs reçues.
+private struct FacetContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 /// Applique un modificateur seulement si `condition` est vraie, sans changer le type de la vue dans le cas
 /// contraire (utile pour poser `.onDrag` sur toutes les colonnes d'en-tête sauf `name`).
 extension View {
@@ -534,6 +541,10 @@ struct ClipList: View {
     /// Déplié/replié du panneau de filtre « à la Lightroom » (voir `filterPanel`) : état d'affichage pur,
     /// pas persisté - repart replié à chaque lancement, comme un menu plutôt qu'un panneau de réglage.
     @State private var showFilterPanel = false
+    /// Hauteur naturelle (non tronquée) de la colonne de facette la plus haute, pour que le panneau se réduise
+    /// à son contenu quand il y a peu de valeurs à filtrer (voir `filterPanelEffectiveHeight`) plutôt que de
+    /// toujours occuper `model.filterPanelHeight ?? 150`, même pour une seule valeur par champ.
+    @State private var facetContentHeight: CGFloat = 0
     /// Largeur occupée par Nom tant qu'elle n'a pas été redimensionnée à la main (`model.width(for: .name)`
     /// reste alors `nil`) : voir `recomputeAutoNameWidth`, qui explique pourquoi ce n'est PAS une simple mesure
     /// passive du rendu.
@@ -710,8 +721,20 @@ struct ClipList: View {
                 ForEach(FilterField.allCases) { field in facetColumn(field) }
             }.padding(.horizontal, 16).padding(.vertical, 10)
         }
-        .frame(height: model.filterPanelHeight ?? 150)
+        .frame(height: filterPanelEffectiveHeight)
         .background(Socle.sunken)
+        .onPreferenceChange(FacetContentHeightKey.self) { facetContentHeight = $0 }
+    }
+
+    /// Hauteur appliquée au panneau : celle choisie à la main si l'utilisateur a déjà glissé la poignée, sinon
+    /// la hauteur naturelle du contenu (en-tête + lignes de la colonne la plus haute, voir `facetColumn`), bornée
+    /// comme la poignée elle-même (80…400) - mais sans plancher en-dessous pour l'ajustement automatique : avec
+    /// une poignée à 80, un dossier à une seule valeur par champ (comme la capture d'écran qui a motivé ce
+    /// réglage) gardait un grand bandeau quasi vide au-dessus de la grille.
+    private var filterPanelEffectiveHeight: CGFloat {
+        if let h = model.filterPanelHeight { return h }
+        let chrome: CGFloat = 40 // en-tête de colonne + interligne + padding vertical du panneau
+        return min(facetContentHeight + chrome, 400)
     }
 
     @State private var filterPanelDragStart: CGFloat?
@@ -753,6 +776,10 @@ struct ClipList: View {
                             .contentShape(Rectangle()).onTapGesture { toggleFilterValue(field, entry.value) }
                         }
                     }
+                    // Mesure la hauteur non tronquée des lignes (voir `filterPanelEffectiveHeight`) : posée ici,
+                    // dans le contenu défilant, plutôt que sur la `ScrollView` elle-même, qui elle épouse toujours
+                    // la hauteur qu'on lui offre au lieu de la sienne propre.
+                    .background(GeometryReader { g in Color.clear.preference(key: FacetContentHeightKey.self, value: g.size.height) })
                 }
             }
         }.frame(width: 170, alignment: .leading)
