@@ -148,6 +148,23 @@ struct ContentView: View {
         .onAppear { // ouverture automatique d'un dossier pour les essais (KYNEDIT_OPEN=/chemin)
             if let p = ProcessInfo.processInfo.environment["KYNEDIT_OPEN"] { model.open(URL(fileURLWithPath: p)) }
         }
+        // Un agrandissement/rétrécissement de la FENÊTRE elle-même (pas un ré-affichage de panneau, déjà traité
+        // plus haut) redistribuait lui aussi de travers entre panneaux voisins - layoutPriority côté SwiftUI ne
+        // suffisant pas à lui seul ici (et NSSplitView.setHoldingPriority, lui, plante : « A SplitView managed
+        // by a SplitViewController cannot have its holdingPriorities modified », le HSplitView de SwiftUI étant
+        // justement piloté par un tel contrôleur). Le seul levier qui marche reste donc le nôtre : réaffirmer la
+        // taille de chaque panneau nous-mêmes. Pendant un glisser de bordure, un correctif léger à chaque passe
+        // (pas d'écho différé, un prochain passage arrivera de toute façon) ; une fois relâchée
+        // (didEndLiveResizeNotification), le correctif complet avec délai de grâce, pour que la toute dernière
+        // passe de mise en page d'AppKit ne vienne pas corrompre les tailles mémorisées après coup.
+        .onAppear {
+            DispatchQueue.main.async {
+                guard let w = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+                guard windowResizeTokens.isEmpty else { return }
+                windowResizeTokens.append(NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { _ in repinExplorer() })
+                windowResizeTokens.append(NotificationCenter.default.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: w, queue: .main) { _ in repinExplorerWithGrace() })
+            }
+        }
         // Filet complémentaire, pour d'autres accrocs ponctuels d'AppKit après un changement de forme du contenu
         // (indépendant du rognage historique du panneau de dossiers, qui passe maintenant par un vrai NSSplitView -
         // voir plus haut) : on force un vrai passage de mise en page + affichage sur la vue de contenu, idempotent
@@ -177,9 +194,9 @@ struct ContentView: View {
         // à ses voisins qui n'ont pourtant pas bougé (symptôme observé : replier le panneau de dossiers faisait
         // grandir l'inspecteur de toute la largeur libérée au lieu de la laisser à la grille/liste, pourtant
         // sans qu'on y touche). Repincer les trois à chaque fois règle ça pour tout le monde d'un coup.
-        .onChange(of: model.showSidebar) { _, visible in if visible { repinExplorerWithGrace() } }
-        .onChange(of: model.showPlayer && model.selected != nil) { _, visible in if visible { repinExplorerWithGrace() } }
-        .onChange(of: model.showInspector && model.selected != nil) { _, visible in if visible { repinExplorerWithGrace() } }
+        .onChange(of: model.showSidebar) { _, _ in repinExplorerWithGrace() }
+        .onChange(of: model.showPlayer && model.selected != nil) { _, _ in repinExplorerWithGrace() }
+        .onChange(of: model.showInspector && model.selected != nil) { _, _ in repinExplorerWithGrace() }
         // `selectedInfo` arrive après coup (sondage du fichier lancé dans une tâche async, voir AppModel.select) -
         // quasiment toujours encore nil au moment où pinPlayerDefaults() s'exécute juste au-dessus, d'où ce
         // second appel une fois l'info réellement là pour rattraper le rapport natif du clip.
@@ -315,6 +332,8 @@ struct ContentView: View {
     @State private var nudgeWorkItem: DispatchWorkItem?
     /// Un seul sac pour les quatre poignées : voir SplitObserverBag plus bas.
     @State private var splitObservers = SplitObserverBag()
+    /// Juste pour ne les enregistrer qu'une fois (voir le .onAppear du redimensionnement de fenêtre plus haut).
+    @State private var windowResizeTokens: [NSObjectProtocol] = []
 
     private func scheduleNudge() {
         nudgeWorkItem?.cancel()
