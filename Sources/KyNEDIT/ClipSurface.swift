@@ -6,6 +6,13 @@ import AppKit
 /// et le repère de cadre « écran large » (façon Kyno).
 struct ClipSurface: View {
     let model: AppModel
+    /// Du contexte appelant (panneau ou plein écran), jamais du `PlayerModel` partagé : le pourcentage « Ajuster »
+    /// dépend de la taille à l'écran de CETTE surface précise, pas du clip - le panneau et le plein écran l'ont
+    /// chacun différent en même temps (le panneau reste monté, juste masqué, derrière la fenêtre plein écran).
+    /// Un seul `fitPercent` sur le modèle partagé se faisait écraser par celui qui recalculait en dernier, les
+    /// deux lisant/écrivant la même valeur - d'où le pourcentage resté celui, trop petit, du panneau après un
+    /// aller-retour de zoom en plein écran.
+    @Binding var fitPercent: Int?
     private var p: PlayerModel { model.player }
     /// Points par pixel physique de l'écran (2 sur Retina) : à 100 %, un pixel du clip doit occuper un pixel
     /// d'écran, donc autant de *points* que l'inverse de cette échelle, sinon l'image apparaît deux fois trop grande.
@@ -50,10 +57,10 @@ struct ClipSurface: View {
     /// dans l'unité du zoom en pourcentage (100 % = un pixel du clip pour un pixel d'écran, voir `displayScale`).
     private func updateFitPercent(_ container: CGSize) {
         guard let native = nativeSize, native.width > 0, native.height > 0, container.width > 0, container.height > 0 else {
-            p.fitPercent = nil; return
+            fitPercent = nil; return
         }
         let scale = min(container.width / native.width, container.height / native.height)
-        p.fitPercent = Int((scale * displayScale * 100).rounded())
+        fitPercent = Int((scale * displayScale * 100).rounded())
     }
 
     /// Place `content` dans son orientation naturelle (pré-rotation), la tourne, puis reverrouille le cadre final
@@ -113,6 +120,9 @@ private struct WidescreenGuide: View {
 /// Barre « Ajuster / pourcentages » façon Kyno.
 struct ZoomControl: View {
     let model: AppModel
+    /// Du même contexte (panneau ou plein écran) que le `ClipSurface` à côté duquel ce contrôle est posé -
+    /// voir le commentaire sur `ClipSurface.fitPercent`.
+    @Binding var fitPercent: Int?
     private var p: PlayerModel { model.player }
     private static let presets = [25, 50, 75, 100, 200, 400, 800]
 
@@ -135,7 +145,7 @@ struct ZoomControl: View {
     /// « Fit » seul tant que la taille réelle n'est pas encore connue, puis « Fit 40% » comme chez Kyno.
     private var zoomLabel: String {
         if case .percent(let pct) = p.zoom { return "\(pct)%" }
-        guard let fp = p.fitPercent else { return L("zoom.fit") }
+        guard let fp = fitPercent else { return L("zoom.fit") }
         return "\(L("zoom.fit")) \(fp)%"
     }
 }

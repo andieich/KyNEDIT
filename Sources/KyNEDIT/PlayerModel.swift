@@ -58,9 +58,6 @@ final class PlayerModel {
     /// comme pour la vidéo ou le BRAW, juste un aperçu dans la visionneuse (mini et plein écran), comme dans la grille.
     var stillImage: CGImage?
     var zoom: ZoomLevel = .fit
-    /// Pourcentage réellement affiché par le zoom « Ajuster », façon Kyno (« Fit 40% ») : recalculé par ClipSurface,
-    /// qui seule connaît à la fois la taille native (pixels) et la taille disponible à l'écran (points).
-    var fitPercent: Int?
     /// Rotation et miroir (façon Kyno) : correction d'affichage propre au clip en cours, oubliée à l'ouverture du suivant.
     var rotation = 0
     var flipH = false

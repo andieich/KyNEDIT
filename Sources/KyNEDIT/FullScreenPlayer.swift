@@ -70,11 +70,13 @@ struct FullScreenPlayerView: View {
     /// quelques secondes d'inactivité ou tout de suite si on clique sur l'image — comme le lecteur de QuickTime.
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
+    /// Propre à cette fenêtre, pas au `PlayerModel` partagé avec le panneau de l'explorateur - voir `ClipSurface.fitPercent`.
+    @State private var fitPercent: Int?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            ClipSurface(model: model)
+            ClipSurface(model: model, fitPercent: $fitPercent)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture { controlsVisible ? hide() : wake() }
@@ -95,7 +97,7 @@ struct FullScreenPlayerView: View {
             VStack {
                 HStack { Spacer()
                     ViewMenu(model: model)
-                    ZoomControl(model: model)
+                    ZoomControl(model: model, fitPercent: $fitPercent)
                     Text("✕").font(.system(size: 16)).foregroundColor(.white.opacity(0.8))
                         .padding(10).contentShape(Rectangle()).onTapGesture { model.closeFullScreen() }
                 }.padding(.trailing, 8)

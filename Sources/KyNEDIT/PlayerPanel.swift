@@ -27,6 +27,8 @@ final class PlayerLayerView: NSView {
 struct PlayerPanel: View {
     let model: AppModel
     private var p: PlayerModel { model.player }
+    /// Propre à ce panneau, pas au `PlayerModel` partagé avec le plein écran - voir `ClipSurface.fitPercent`.
+    @State private var fitPercent: Int?
 
     var body: some View {
         // HSplitView plutôt qu'un HStack nu : la zone d'image avait jusqu'ici une largeur fixe (400 pt), tout
@@ -38,7 +40,7 @@ struct PlayerPanel: View {
             // minWidth bas (pas de plancher confortable choisi au hasard) : un clip d'un format inhabituel
             // (vertical, carré) doit pouvoir se rétrécir jusqu'à son aspect réel, sans bandes noires qu'un
             // plancher plus haut aurait rendues impossibles à faire disparaître en glissant.
-            ZStack { Color.black; ClipSurface(model: model) }
+            ZStack { Color.black; ClipSurface(model: model, fitPercent: $fitPercent) }
                 .frame(minWidth: 60, idealWidth: 400, maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -58,7 +60,7 @@ struct PlayerPanel: View {
                     }
                     // Fermeture réservée au bouton de la barre d'outils (voir ContentView.panelToggle) : plus
                     // de croix ici, pour une seule façon de montrer/cacher le panneau plutôt que deux.
-                    ZoomControl(model: model)
+                    ZoomControl(model: model, fitPercent: $fitPercent)
                 }
                 HStack(spacing: 14) {
                     Text(p.timecode).font(.system(size: 14, weight: .semibold).monospacedDigit()).foregroundColor(Socle.textStrong).fixedSize()
