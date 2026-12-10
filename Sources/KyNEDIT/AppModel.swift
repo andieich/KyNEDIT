@@ -566,11 +566,23 @@ final class AppModel {
     }
 
     func reloadVolumes() {
-        volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeNameKey],
-                                                        options: [.skipHiddenVolumes]) ?? []
+        // mountedVolumeURLs() peut rester bref instant en retard sur un éjecter qui vient de se produire (constaté :
+        // le volume éjecté encore listé ici alors qu'un simple fileExists sur son chemin échoue déjà) - un filtre
+        // par existence réelle du point de montage, plus rapide à se mettre à jour, l'exclut tout de suite plutôt
+        // que d'attendre que cette liste-ci rattrape.
+        volumes = (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeNameKey],
+                                                        options: [.skipHiddenVolumes]) ?? [])
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
         volumeNodes = volumes.map { v in
             let name = (try? v.resourceValues(forKeys: [.volumeNameKey]))?.volumeName
             return FolderTreeNode(url: v, displayName: name)
+        }
+        // Le volet latéral se corrige tout seul (liste refaite à neuf ci-dessus), mais le dossier ouvert, lui,
+        // ne passait par aucun chemin de ce genre : éjecter son volume en cours de route laissait l'en-tête et
+        // la grille affichés comme avant, sur un dossier qui n'existe plus - jusqu'au prochain clic ailleurs.
+        if let r = root, !FileManager.default.fileExists(atPath: r.path) {
+            scanTask?.cancel(); scanTask = nil
+            root = nil; clips = []; infoCache = [:]; selected = nil; selection = []
         }
     }
 
