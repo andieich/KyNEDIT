@@ -109,19 +109,6 @@ struct ContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Socle.bg)
-                // Languette de réouverture, collée au bord droit de la fenêtre (pas du panneau grille/liste -
-                // son bord à lui bouge selon ce qu'il reste, voir plus haut) : repliée, l'inspecteur ne laisse
-                // justement plus rien à l'écran pour cliquer dessus (voir Inspector.swift pour son pendant).
-                .overlay(alignment: .trailing) {
-                    if !model.showInspector {
-                        Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold)).foregroundColor(Socle.subtle)
-                            .frame(width: 18, height: 44)
-                            .background(Socle.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .contentShape(Rectangle())
-                            .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { model.showInspector = true } }
-                            .help(L("panel.inspector"))
-                    }
-                }
             }
         }
         .background(Socle.bg)
@@ -140,6 +127,11 @@ struct ContentView: View {
                 w.zoom(nil)
             }
             pinSidebarDefault()
+            // Même rattrapage qu'ailleurs (voir plus bas) : au tout premier lancement, la fenêtre et son
+            // NSSplitView viennent tout juste d'être créés, la passe de mise en page corrective de SwiftUI
+            // peut donc elle aussi survenir après ce premier fixage (symptôme observé : panneau de dossiers
+            // bien plus large que 220 pt par défaut dès le lancement, avant même d'ouvrir un dossier).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { pinSidebarDefault() }
         }
         .onAppear { // ouverture automatique d'un dossier pour les essais (KYNEDIT_OPEN=/chemin)
             if let p = ProcessInfo.processInfo.environment["KYNEDIT_OPEN"] { model.open(URL(fileURLWithPath: p)) }
@@ -197,8 +189,13 @@ struct ContentView: View {
             guard let w = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let content = w.contentView else { return }
             content.layoutSubtreeIfNeeded()
             guard let split = Self.findAllSplitViews(in: content).first else { return }
-            split.setPosition(model.sidebarWidth ?? 220, ofDividerAt: 0)
-            splitObservers.observe("sidebar", split) { if split.subviews.count > 0 { model.sidebarWidth = Double(split.subviews[0].frame.width) } }
+            // Bornes alignées sur le frame(minWidth:...maxWidth:) du panneau (voir plus haut) : une valeur
+            // sauvegardée hors de ces bornes (p. ex. capturée pendant l'un des accrocs de mise en page que ce
+            // fixage même sert à éviter) ne doit pas se figer pour de bon - se corriger d'elle-même au lancement
+            // suivant plutôt que de rester scrogneugneu indéfiniment.
+            let w2 = min(max(140, model.sidebarWidth ?? 220), 480)
+            split.setPosition(w2, ofDividerAt: 0)
+            splitObservers.observe("sidebar", split) { if split.subviews.count > 0 { model.sidebarWidth = min(max(140, Double(split.subviews[0].frame.width)), 480) } }
         }
     }
 
@@ -213,8 +210,12 @@ struct ContentView: View {
             // peut se retrouver bien plus grand que voulu).
             guard splits.count > 1 else { return }
             let split = splits[1]
-            split.setPosition(max(0, split.bounds.height - (model.playerHeight ?? 300)), ofDividerAt: 0)
-            splitObservers.observe("playerHeight", split) { if split.subviews.count > 1 { model.playerHeight = Double(split.subviews[1].frame.height) } }
+            // Plancher aligné sur le frame(minHeight:...) du lecteur (voir plus haut) ; pas de plafond déclaré
+            // côté vue, mais une valeur sauvegardée sous ce plancher (même accroc de mise en page que pour le
+            // panneau de dossiers ci-dessus) ne doit pas non plus se figer.
+            let h = max(220, model.playerHeight ?? 300)
+            split.setPosition(max(0, split.bounds.height - h), ofDividerAt: 0)
+            splitObservers.observe("playerHeight", split) { if split.subviews.count > 1 { model.playerHeight = max(220, Double(split.subviews[1].frame.height)) } }
         }
         pinPreviewAspect()
     }
@@ -234,7 +235,7 @@ struct ContentView: View {
             let split = splits[3]
             let w2: CGFloat
             if let saved = model.previewWidth {
-                w2 = saved
+                w2 = max(60, saved)
             } else if let i = model.selectedInfo, i.width > 0, i.height > 0 {
                 let aspect = CGFloat(i.width) / CGFloat(i.height)
                 w2 = min(max(60, split.bounds.height * aspect), max(60, split.bounds.width - 280))
@@ -242,7 +243,7 @@ struct ContentView: View {
                 w2 = 400
             }
             split.setPosition(w2, ofDividerAt: 0)
-            splitObservers.observe("previewWidth", split) { if split.subviews.count > 0 { model.previewWidth = Double(split.subviews[0].frame.width) } }
+            splitObservers.observe("previewWidth", split) { if split.subviews.count > 0 { model.previewWidth = max(60, Double(split.subviews[0].frame.width)) } }
         }
     }
 
@@ -256,8 +257,11 @@ struct ContentView: View {
             // au-dessus).
             guard splits.count > 2 else { return }
             let split = splits[2]
-            split.setPosition(max(0, split.bounds.width - (model.inspectorWidth ?? 276)), ofDividerAt: 0)
-            splitObservers.observe("inspectorWidth", split) { if split.subviews.count > 1 { model.inspectorWidth = Double(split.subviews[1].frame.width) } }
+            // Bornes alignées sur le frame(minWidth:...maxWidth:) de l'inspecteur (voir plus haut), même raison
+            // que pour le panneau de dossiers ci-dessus.
+            let w2 = min(max(220, model.inspectorWidth ?? 276), 420)
+            split.setPosition(max(0, split.bounds.width - w2), ofDividerAt: 0)
+            splitObservers.observe("inspectorWidth", split) { if split.subviews.count > 1 { model.inspectorWidth = min(max(220, Double(split.subviews[1].frame.width)), 420) } }
         }
     }
 
