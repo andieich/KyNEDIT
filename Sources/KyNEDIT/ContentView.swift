@@ -138,16 +138,8 @@ struct ContentView: View {
                 // ce calcul est piloté par le contenu réel, donc fiable quels que soient l'écran et son échelle —
                 // vérifié sur deux configurations d'écran différentes, sans jamais reproduire le rognage ci-dessus.
                 w.zoom(nil)
-                // `idealWidth` sur le panneau de dossiers (voir plus haut) ne pilote que sa taille "naturelle" -
-                // sans effet ici puisque la fenêtre, elle, a une taille imposée de l'extérieur (zoom() au-dessus) :
-                // NSSplitView, pour une taille externe, a plutôt tendance à pousser la première poignée vers son
-                // plafond (`maxWidth`), pas vers `idealWidth` - d'où un panneau de dossiers bien plus large que
-                // voulu au premier lancement. On fixe donc une fois, ici, la position réelle du séparateur -
-                // un passage de mise en page d'abord, pour que la largeur qu'on lui donne (zoom() venant de
-                // s'appliquer) soit la bonne avant qu'il ne la redécoupe.
-                w.contentView?.layoutSubtreeIfNeeded()
-                if let split = w.contentView.map(Self.findAllSplitViews)?.first { split.setPosition(220, ofDividerAt: 0) }
             }
+            pinSidebarDefault()
         }
         .onAppear { // ouverture automatique d'un dossier pour les essais (KYNEDIT_OPEN=/chemin)
             if let p = ProcessInfo.processInfo.environment["KYNEDIT_OPEN"] { model.open(URL(fileURLWithPath: p)) }
@@ -158,17 +150,51 @@ struct ContentView: View {
         // donc sans risque à chaque changement, avec un court délai qu'on relance à chaque nouveau changement —
         // un seul passage après que les changements se sont arrêtés.
         .onChange(of: model.selected) { _, _ in scheduleNudge() }
-        // Même souci qu'au lancement (voir plus haut, `findAllSplitViews`), mais pour les deux poignées qui
+        // Même souci qu'au lancement (voir plus haut, `findAllSplitViews`), mais pour les poignées qui
         // n'existent qu'une fois un clip sélectionné (lecteur, inspecteur) - on ne peut donc les fixer qu'à ce
         // moment-là, pas au lancement. Au changement plutôt qu'une seule fois pour de bon : rouvrir un panneau
-        // replié doit lui aussi repartir d'une taille raisonnable, pas de celle, quelconque, où NSSplitView
-        // l'aurait laissé la dernière fois qu'il existait.
+        // replié, ou revenir sur cet onglet après être passé par un autre (voir plus bas), doit lui aussi
+        // retrouver sa taille plutôt que celle, quelconque, où NSSplitView l'aurait laissé la dernière fois
+        // qu'il existait.
+        .onChange(of: model.showSidebar) { _, visible in if visible { pinSidebarDefault() } }
         .onChange(of: model.showPlayer && model.selected != nil) { _, visible in if visible { pinPlayerDefaults() } }
         .onChange(of: model.showInspector && model.selected != nil) { _, visible in if visible { pinInspectorDefault() } }
         // `selectedInfo` arrive après coup (sondage du fichier lancé dans une tâche async, voir AppModel.select) -
         // quasiment toujours encore nil au moment où pinPlayerDefaults() s'exécute juste au-dessus, d'où ce
         // second appel une fois l'info réellement là pour rattraper le rapport natif du clip.
         .onChange(of: model.selectedInfo) { _, _ in pinPreviewAspect() }
+        // L'onglet Explorateur n'est affiché que dans une des branches du if/else plus haut : en revenir
+        // détruit entièrement l'arbre SwiftUI (et donc les NSSplitView AppKit en dessous) le temps d'un autre
+        // onglet, sans qu'aucun des changements ci-dessus ne se produise entre-temps pour redéclencher un
+        // repositionnement - d'où les tailles perdues au retour sur cet onglet.
+        .onChange(of: model.tab) { _, t in
+            guard t == .explorer else { return }
+            repinExplorer()
+            // Un aller-retour d'onglet reconstruit, lui, les QUATRE NSSplitView à la fois (pas une simple
+            // sélection de clip, qui n'en touche qu'un ou deux) : SwiftUI met plus d'un passage de mise en
+            // page à vraiment se stabiliser, et un second passage pris trop tôt peut encore retoucher la
+            // position tout seul après notre fixage - un second appel, un peu plus tard, rattrape ce cas sans
+            // rien changer au chemin (simple sélection) qui marchait déjà du premier coup.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.tab == .explorer { repinExplorer() } }
+        }
+    }
+
+    private func repinExplorer() {
+        pinSidebarDefault()
+        if model.showPlayer && model.selected != nil { pinPlayerDefaults() }
+        if model.showInspector && model.selected != nil { pinInspectorDefault() }
+    }
+
+    /// [0] : poignée dossiers/reste - à la largeur mémorisée (ou 220 pt par défaut, voir AppModel.sidebarWidth).
+    private func pinSidebarDefault() {
+        guard model.showSidebar else { return }
+        DispatchQueue.main.async {
+            guard let w = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let content = w.contentView else { return }
+            content.layoutSubtreeIfNeeded()
+            guard let split = Self.findAllSplitViews(in: content).first else { return }
+            split.setPosition(model.sidebarWidth ?? 220, ofDividerAt: 0)
+            splitObservers.observe("sidebar", split) { if split.subviews.count > 0 { model.sidebarWidth = Double(split.subviews[0].frame.width) } }
+        }
     }
 
     private func pinPlayerDefaults() {
@@ -176,22 +202,23 @@ struct ContentView: View {
             guard let w = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let content = w.contentView else { return }
             content.layoutSubtreeIfNeeded()
             let splits = Self.findAllSplitViews(in: content)
-            // [1] : la poignée verticale grille+inspecteur / lecteur - le lecteur à ~300 pt plutôt que ce que
-            // NSSplitView lui donnerait sinon (même souci qu'au lancement pour le panneau de dossiers, en
-            // hauteur cette fois : sans plafond, voir ContentView, le lecteur peut se retrouver bien plus
-            // grand que les 300 pt voulus par défaut).
+            // [1] : la poignée verticale grille+inspecteur / lecteur - le lecteur à la hauteur mémorisée (ou
+            // 300 pt par défaut) plutôt que ce que NSSplitView lui donnerait sinon (même souci qu'au lancement
+            // pour le panneau de dossiers, en hauteur cette fois : sans plafond, voir ContentView, le lecteur
+            // peut se retrouver bien plus grand que voulu).
             guard splits.count > 1 else { return }
-            splits[1].setPosition(max(0, splits[1].bounds.height - 300), ofDividerAt: 0)
+            let split = splits[1]
+            split.setPosition(max(0, split.bounds.height - (model.playerHeight ?? 300)), ofDividerAt: 0)
+            splitObservers.observe("playerHeight", split) { if split.subviews.count > 1 { model.playerHeight = Double(split.subviews[1].frame.height) } }
         }
         pinPreviewAspect()
     }
 
-    /// [3] : à l'intérieur du lecteur, aperçu/infos - l'aperçu à la largeur réelle du clip (son rapport natif ×
-    /// la hauteur qu'il vient de recevoir), pas une largeur choisie au hasard : demandé pour qu'un clip par
-    /// défaut n'affiche pas de bandes noires évitables sur les côtés. Un repli à 400 pt tant que `selectedInfo`
-    /// n'est pas encore là (voir l'onChange plus haut) plutôt que de ne rien fixer du tout : sans position
-    /// imposée ici, cette poignée - sans plafond des deux côtés depuis le retrait de celui de la colonne
-    /// d'infos (voir PlayerPanel) - s'effondre vers son plancher au lieu de garder une taille raisonnable.
+    /// [3] : à l'intérieur du lecteur, aperçu/infos - à la largeur mémorisée si l'utilisateur l'a déjà réglée
+    /// à la main (prioritaire, même sur un nouveau clip : une fois choisie, cette taille-là devient le nouveau
+    /// défaut, comme le reste de la disposition), sinon à la largeur réelle du clip (son rapport natif × la
+    /// hauteur qu'il vient de recevoir) pour qu'un premier affichage n'ait pas de bandes noires évitables, et
+    /// à défaut (métadonnées pas encore chargées, voir l'onChange plus haut) à 400 pt.
     private func pinPreviewAspect() {
         DispatchQueue.main.async {
             guard model.showPlayer, model.selected != nil,
@@ -199,14 +226,18 @@ struct ContentView: View {
             content.layoutSubtreeIfNeeded()
             let splits = Self.findAllSplitViews(in: content)
             guard splits.count > 3 else { return }
+            let split = splits[3]
             let w2: CGFloat
-            if let i = model.selectedInfo, i.width > 0, i.height > 0 {
+            if let saved = model.previewWidth {
+                w2 = saved
+            } else if let i = model.selectedInfo, i.width > 0, i.height > 0 {
                 let aspect = CGFloat(i.width) / CGFloat(i.height)
-                w2 = min(max(60, splits[3].bounds.height * aspect), max(60, splits[3].bounds.width - 280))
+                w2 = min(max(60, split.bounds.height * aspect), max(60, split.bounds.width - 280))
             } else {
                 w2 = 400
             }
-            splits[3].setPosition(w2, ofDividerAt: 0)
+            split.setPosition(w2, ofDividerAt: 0)
+            splitObservers.observe("previewWidth", split) { if split.subviews.count > 0 { model.previewWidth = Double(split.subviews[0].frame.width) } }
         }
     }
 
@@ -215,14 +246,19 @@ struct ContentView: View {
             guard let w = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let content = w.contentView else { return }
             content.layoutSubtreeIfNeeded()
             let splits = Self.findAllSplitViews(in: content)
-            // [2] : grille/inspecteur - l'inspecteur à sa largeur idéale (276 pt) plutôt que ce que NSSplitView
-            // lui donnerait sinon (même souci qu'au lancement, voir pinPlayerDefaults juste au-dessus).
+            // [2] : grille/inspecteur - l'inspecteur à sa largeur mémorisée (ou 276 pt par défaut) plutôt que
+            // ce que NSSplitView lui donnerait sinon (même souci qu'au lancement, voir pinPlayerDefaults juste
+            // au-dessus).
             guard splits.count > 2 else { return }
-            splits[2].setPosition(max(0, splits[2].bounds.width - 276), ofDividerAt: 0)
+            let split = splits[2]
+            split.setPosition(max(0, split.bounds.width - (model.inspectorWidth ?? 276)), ofDividerAt: 0)
+            splitObservers.observe("inspectorWidth", split) { if split.subviews.count > 1 { model.inspectorWidth = Double(split.subviews[1].frame.width) } }
         }
     }
 
     @State private var nudgeWorkItem: DispatchWorkItem?
+    /// Un seul sac pour les quatre poignées : voir SplitObserverBag plus bas.
+    @State private var splitObservers = SplitObserverBag()
 
     private func scheduleNudge() {
         nudgeWorkItem?.cancel()
@@ -246,6 +282,41 @@ struct ContentView: View {
         if let s = view as? NSSplitView { found.append(s) }
         for sub in view.subviews { found.append(contentsOf: findAllSplitViews(in: sub)) }
         return found
+    }
+}
+
+/// Mémorise pour chaque poignée (nommée par rôle, pas par instance - voir plus bas) le jeton de son
+/// observateur « didResizeSubviews » : prévient tout glisser de l'utilisateur, pour mémoriser la taille
+/// qu'il vient de choisir (voir AppModel.sidebarWidth et consorts) sans attendre qu'il relâche la souris.
+/// Par rôle, pas par instance de NSSplitView : chaque fois que l'Explorateur est reconstruit (changement
+/// d'onglet, panneau replié puis rouvert), une poignée du même rôle existe sous un objet tout différent -
+/// `observe` ne réabonne que si l'instance a effectivement changé, pour ne jamais empiler les observateurs
+/// sur une poignée qui, elle, n'a pas bougé (un simple redimensionnement de fenêtre, par exemple).
+///
+/// Délai de grâce après chaque appel : NSSplitView prévient de CE redimensionnement-ci (le nôtre, celui
+/// qu'on vient de lui imposer) comme de n'importe quel autre - pas moyen de distinguer, à la notification
+/// seule, notre propre appel à `setPosition` d'un vrai glisser de l'utilisateur. Pire, le correctif de
+/// cette session (le « lean toward max » d'une poignée externe) montre que SwiftUI peut, juste après, se
+/// redonner la main et retoucher la position tout seul - une seconde notification, illégitime celle-là,
+/// qu'on enregistrerait sinon comme si l'utilisateur l'avait voulue, écrasant pour de bon la bonne valeur
+/// qu'on venait de fixer. Ignorer toute notification dans les 500 ms qui suivent un appel à `observe` -
+/// bien plus qu'il n'en faut à SwiftUI pour se corriger, bien moins qu'un vrai glisser à la souris ne
+/// prendrait pour démarrer juste après une sélection ou un changement d'onglet - couvre les deux sans rien
+/// complexifier de plus.
+@MainActor
+final class SplitObserverBag {
+    private var tokens: [String: (token: NSObjectProtocol, split: NSSplitView)] = [:]
+    func observe(_ role: String, _ split: NSSplitView, onChange: @escaping () -> Void) {
+        if let existing = tokens[role] {
+            if existing.split === split { return }
+            NotificationCenter.default.removeObserver(existing.token)
+        }
+        let readyAt = DispatchTime.now() + 0.5
+        let token = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification, object: split, queue: .main) { _ in
+            guard DispatchTime.now() >= readyAt else { return }
+            onChange()
+        }
+        tokens[role] = (token, split)
     }
 }
 

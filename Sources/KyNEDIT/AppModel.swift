@@ -45,6 +45,15 @@ final class AppModel {
     var showSidebar = (UserDefaults.standard.object(forKey: "showSidebar") as? Bool) ?? true { didSet { UserDefaults.standard.set(showSidebar, forKey: "showSidebar") } }
     var showInspector = (UserDefaults.standard.object(forKey: "showInspector") as? Bool) ?? true { didSet { UserDefaults.standard.set(showInspector, forKey: "showInspector") } }
     var showPlayer = (UserDefaults.standard.object(forKey: "showPlayer") as? Bool) ?? true { didSet { UserDefaults.standard.set(showPlayer, forKey: "showPlayer") } }
+    /// Dernière taille fixée à la main par l'utilisateur pour chacune des quatre poignées NSSplitView de
+    /// l'Explorateur (persistée) : nil tant qu'il n'a jamais touché celle-là, et alors seulement ContentView
+    /// retombe sur une valeur calculée par défaut (220/300/276, ou le rapport natif du clip pour l'aperçu).
+    /// Réappliquée à chaque fois que le panneau concerné redevient visible - changement d'onglet compris,
+    /// avant quoi NSSplitView, recréé de zéro, oubliait la taille voulue (voir ContentView.pin*).
+    var sidebarWidth = UserDefaults.standard.object(forKey: "sidebarWidth") as? Double { didSet { UserDefaults.standard.set(sidebarWidth, forKey: "sidebarWidth") } }
+    var inspectorWidth = UserDefaults.standard.object(forKey: "inspectorWidth") as? Double { didSet { UserDefaults.standard.set(inspectorWidth, forKey: "inspectorWidth") } }
+    var playerHeight = UserDefaults.standard.object(forKey: "playerHeight") as? Double { didSet { UserDefaults.standard.set(playerHeight, forKey: "playerHeight") } }
+    var previewWidth = UserDefaults.standard.object(forKey: "previewWidth") as? Double { didSet { UserDefaults.standard.set(previewWidth, forKey: "previewWidth") } }
     /// Colonnes visibles de la vue liste (persistées) ; `name` n'y figure jamais, elle est toujours affichée.
     var visibleColumns: Set<ListColumn> = AppModel.loadVisibleColumns() { didSet { UserDefaults.standard.set(visibleColumns.map { $0.rawValue }, forKey: "visibleColumns") } }
     private static func loadVisibleColumns() -> Set<ListColumn> {
