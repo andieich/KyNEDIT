@@ -219,6 +219,8 @@ struct AtelierView: View {
                 Text(L("atelier.empty")).font(.system(size: 12)).foregroundColor(Socle.muted).multilineTextAlignment(.center).frame(maxWidth: 360)
             } else if p.usesBRAW {
                 if let img = p.brawImage { Image(decorative: img, scale: 1).resizable().aspectRatio(contentMode: .fit) }
+            } else if let still = p.stillImage {
+                Image(decorative: still, scale: 1).resizable().aspectRatio(contentMode: .fit)
             } else if p.playable { VideoSurface(player: p.player) }
             else { Text(L(m.current?.isRaw == true ? "player.raw" : "player.unsupported")).font(.system(size: 12)).foregroundColor(Socle.subtle) }
         }

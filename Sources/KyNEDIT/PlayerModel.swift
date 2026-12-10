@@ -54,6 +54,9 @@ final class PlayerModel {
     /// Clip Blackmagic RAW : images décodées une à une par le SDK (AVPlayer ne lit pas ce format).
     var usesBRAW = false
     var brawImage: CGImage?
+    /// Image fixe (DNG, JPEG, PNG…) : décodée une fois à l'ouverture, affichée telle quelle - pas de lecture/défilement
+    /// comme pour la vidéo ou le BRAW, juste un aperçu dans la visionneuse (mini et plein écran), comme dans la grille.
+    var stillImage: CGImage?
     var zoom: ZoomLevel = .fit
     /// Pourcentage réellement affiché par le zoom « Ajuster », façon Kyno (« Fit 40% ») : recalculé par ClipSurface,
     /// qui seule connaît à la fois la taille native (pixels) et la taille disponible à l'écran (points).
@@ -97,13 +100,24 @@ final class PlayerModel {
         rotation = 0; flipH = false; flipV = false
         fps = (info?.fps ?? 0) > 0 ? info!.fps : 25
         duration = info?.duration ?? 0
-        brawTask?.cancel(); playLoop?.cancel(); braw = nil; brawImage = nil; usesBRAW = false
+        brawTask?.cancel(); playLoop?.cancel(); braw = nil; brawImage = nil; usesBRAW = false; stillImage = nil
         if clip.rawDecodable, let handle = Raw.open(clip.path) {
             braw = handle; usesBRAW = true; playable = true
             fps = handle.fps > 0 ? handle.fps : 25; duration = handle.duration
             player.replaceCurrentItem(with: nil)
             markers = await catalog.markers(path: clip.path); subclips = await catalog.subclips(path: clip.path)
             showBRAWFrame(at: 0)
+            return
+        }
+        if clip.kind == .image {
+            player.replaceCurrentItem(with: nil)
+            playable = false; markers = []; subclips = []
+            let path = clip.path
+            let image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+                guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
+                return CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+            }.value
+            if self.clip?.path == path { stillImage = image }
             return
         }
         let asset = AVURLAsset(url: URL(fileURLWithPath: clip.path))
@@ -114,7 +128,7 @@ final class PlayerModel {
         subclips = await catalog.subclips(path: clip.path)
     }
 
-    func close() { player.pause(); playLoop?.cancel(); brawTask?.cancel(); braw = nil; usesBRAW = false; player.replaceCurrentItem(with: nil); clip = nil }
+    func close() { player.pause(); playLoop?.cancel(); brawTask?.cancel(); braw = nil; usesBRAW = false; stillImage = nil; player.replaceCurrentItem(with: nil); clip = nil }
 
     // MARK: lecture
     func togglePlay() { rate != 0 ? pause() : play(1) }

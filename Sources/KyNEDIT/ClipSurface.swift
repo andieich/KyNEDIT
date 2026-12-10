@@ -81,6 +81,8 @@ struct ClipSurface: View {
     @ViewBuilder private var content: some View {
         if p.usesBRAW {
             if let img = p.brawImage { Image(decorative: img, scale: 1).resizable() } else { Color.black }
+        } else if let still = p.stillImage {
+            Image(decorative: still, scale: 1).resizable()
         } else if p.playable {
             VideoSurface(player: p.player)
         } else {
