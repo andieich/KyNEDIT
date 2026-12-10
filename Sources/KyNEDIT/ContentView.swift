@@ -170,15 +170,16 @@ struct ContentView: View {
         // appel, plus tardif, en filet de sécurité - chacun des trois repousse aussi le délai de grâce de
         // l'observateur (voir SplitObserverBag.observe plus bas), donc rien de tout cela ne se fait capter en
         // retour comme un vrai glisser de l'utilisateur.
-        // extendGrace AVANT pin*Default() et de façon synchrone (pas dans son DispatchQueue.main.async) :
-        // voir SplitObserverBag.extendGrace - réafficher un panneau réinsère son sous-panneau dans un
-        // NSSplitView déjà vivant, dont la toute première passe de mise en page (pouvant survenir avant même
-        // que pin*Default() n'ait la main) lui donne souvent, un instant, une largeur bien plus grande que
-        // prévue ; sans ce repoussement synchrone du délai de grâce ICI, cette passe-là pouvait se faire
-        // capter comme un vrai glisser et écraser la largeur mémorisée avant même notre propre fixage.
-        .onChange(of: model.showSidebar) { _, visible in if visible { splitObservers.extendGrace("sidebar"); pinSidebarDefault(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.showSidebar { pinSidebarDefault() } } ; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if model.showSidebar { pinSidebarDefault() } } } }
-        .onChange(of: model.showPlayer && model.selected != nil) { _, visible in if visible { splitObservers.extendGrace("playerHeight"); pinPlayerDefaults(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.showPlayer { pinPlayerDefaults() } } ; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if model.showPlayer { pinPlayerDefaults() } } } }
-        .onChange(of: model.showInspector && model.selected != nil) { _, visible in if visible { splitObservers.extendGrace("inspectorWidth"); pinInspectorDefault(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.showInspector { pinInspectorDefault() } } ; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if model.showInspector { pinInspectorDefault() } } } }
+        // Les trois repincent tout l'Explorateur (repinExplorerWithGrace, pas seulement leur propre panneau) :
+        // masquer/afficher N'IMPORTE LEQUEL de ces panneaux change la largeur dont dispose le NSSplitView
+        // dossiers/grille-inspecteur dans son ensemble, et AppKit peut redistribuer cette largeur-là tout de
+        // travers à cette occasion - pas juste au panneau qui vient d'apparaître ou de disparaître, mais aussi
+        // à ses voisins qui n'ont pourtant pas bougé (symptôme observé : replier le panneau de dossiers faisait
+        // grandir l'inspecteur de toute la largeur libérée au lieu de la laisser à la grille/liste, pourtant
+        // sans qu'on y touche). Repincer les trois à chaque fois règle ça pour tout le monde d'un coup.
+        .onChange(of: model.showSidebar) { _, visible in if visible { repinExplorerWithGrace() } }
+        .onChange(of: model.showPlayer && model.selected != nil) { _, visible in if visible { repinExplorerWithGrace() } }
+        .onChange(of: model.showInspector && model.selected != nil) { _, visible in if visible { repinExplorerWithGrace() } }
         // `selectedInfo` arrive après coup (sondage du fichier lancé dans une tâche async, voir AppModel.select) -
         // quasiment toujours encore nil au moment où pinPlayerDefaults() s'exécute juste au-dessus, d'où ce
         // second appel une fois l'info réellement là pour rattraper le rapport natif du clip.
@@ -197,6 +198,21 @@ struct ContentView: View {
             // rien changer au chemin (simple sélection) qui marchait déjà du premier coup.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if model.tab == .explorer { repinExplorer() } }
         }
+    }
+
+    /// Même chose que repinExplorer() ci-dessous, mais pour un masquage/affichage de panneau (voir les trois
+    /// .onChange juste au-dessus) plutôt qu'un changement d'onglet : extendGrace sur les trois rôles d'abord,
+    /// et de façon synchrone (voir SplitObserverBag.extendGrace pour pourquoi), puis le même rattrapage à deux
+    /// crans (immédiat + différé) qu'un aller-retour d'onglet, pour la même raison - plus d'un passage de mise
+    /// en page avant que tout se stabilise, un panneau voisin pouvant être retouché sans qu'on l'ait masqué
+    /// ou affiché lui-même (voir le commentaire sur les .onChange).
+    private func repinExplorerWithGrace() {
+        splitObservers.extendGrace("sidebar")
+        splitObservers.extendGrace("playerHeight")
+        splitObservers.extendGrace("inspectorWidth")
+        repinExplorer()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { repinExplorer() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { repinExplorer() }
     }
 
     private func repinExplorer() {
