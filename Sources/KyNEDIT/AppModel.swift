@@ -18,6 +18,20 @@ enum ListColumn: String, CaseIterable, Identifiable {
     }
 }
 
+/// Champs filtrables du panneau « à la Lightroom » (voir `AppModel.fieldFilters`). Pas de note/étiquette
+/// ici : elles gardent leurs propres contrôles dédiés (étoiles, pastilles de couleur), déjà adaptés à leur
+/// nature (un seuil minimum pour la note, pas un ensemble de valeurs comme les autres).
+enum FilterField: String, CaseIterable, Identifiable {
+    case resolution, frameRate, codec, iso, shutter, aperture, tags
+    var id: String { rawValue }
+    var titleKey: String {
+        switch self {
+        case .resolution: "info.resolution"; case .frameRate: "filter.fps"; case .codec: "info.codec"
+        case .iso: "info.iso"; case .shutter: "info.shutter"; case .aperture: "info.aperture"; case .tags: "inspector.tags"
+        }
+    }
+}
+
 @MainActor @Observable
 final class AppModel {
     let catalog = Catalog()
@@ -36,18 +50,53 @@ final class AppModel {
     var meta: [String: ClipMeta] = [:]
     var ratingMin = 0 { didSet { refresh() } }
     var colorFilter = 0 { didSet { refresh() } }
-    var heightMin = 0 { didSet { refresh(); probeMissing() } }
-    var fpsFilter = 0.0 { didSet { refresh(); probeMissing() } }
-    var tagFilter = "" { didSet { refresh() } }
+    /// Filtres « à la Lightroom » : un ensemble de valeurs choisies par champ (vide = pas de filtre sur ce
+    /// champ). Plusieurs valeurs dans un même champ se combinent en OU (ex. 1080p OU 4K), les champs entre
+    /// eux en ET - comme le panneau de filtre par métadonnées de Lightroom. Remplace les anciens filtres à
+    /// valeur unique (résolution par palier, cadence exacte, un seul mot-clé) : ceux-ci ne se combinaient
+    /// pas entre eux et n'auraient pas pu couvrir les nouveaux champs (codec, ISO, obturation, ouverture)
+    /// sans dupliquer le même mécanisme pour chacun.
+    var fieldFilters: [FilterField: Set<String>] = [:] { didSet { refresh() } }
     /// Mots-clés connus sous le dossier ouvert, pour peupler le menu de filtre par mot-clé (recalculés à chaque `refresh()`).
     var availableTags: [String] = []
     /// Inclut les sous-dossiers du dossier ouvert (vue à plat) ; désactivé par défaut, seul le dossier courant est listé.
     var includeSubfolders = false { didSet { refresh() } }
     /// Vrai si au moins un filtre (hors recherche libre) est actif : affiche les puces et le bouton de réinitialisation.
-    var filtersActive: Bool { ratingMin > 0 || colorFilter > 0 || heightMin > 0 || fpsFilter > 0 || !tagFilter.isEmpty }
-    /// Remet à zéro les filtres de résolution/cadence/note/étiquette/mot-clé en un geste. La recherche libre
-    /// (barre du haut) n'en fait pas partie : elle n'est pas affichée parmi les puces de filtre.
-    func resetFilters() { ratingMin = 0; colorFilter = 0; heightMin = 0; fpsFilter = 0; tagFilter = "" }
+    var filtersActive: Bool { ratingMin > 0 || colorFilter > 0 || fieldFilters.values.contains { !$0.isEmpty } }
+    /// Remet à zéro tous les filtres (note, étiquette, et chaque champ de `fieldFilters`) en un geste. La
+    /// recherche libre (barre du haut) n'en fait pas partie : elle n'est pas affichée parmi les puces de filtre.
+    func resetFilters() { ratingMin = 0; colorFilter = 0; fieldFilters = [:] }
+    /// Valeur(s) de `clip` pour `field`, sous la forme affichée (celle montrée dans la colonne liste /
+    /// l'inspecteur) : c'est aussi ce qui sert de clé de filtre, pour que cliquer une valeur du panneau de
+    /// filtre et lire la même valeur dans une colonne désignent sans ambiguïté la même chose. Plusieurs
+    /// valeurs seulement pour les mots-clés (un clip peut en avoir plusieurs) ; vide si pas encore sondé.
+    func filterValues(_ field: FilterField, _ clip: Clip) -> [String] {
+        let i = infoCache[clip.path]
+        switch field {
+        case .resolution: return (i?.width ?? 0) > 0 ? ["\(i!.width)×\(i!.height)"] : []
+        case .frameRate: return (i?.fps ?? 0) > 0 ? [fpsText(i!.fps)] : []
+        case .codec: return (i?.codec.isEmpty == false) ? [i!.codec] : []
+        case .iso: return i?.iso.map { [$0] } ?? []
+        case .shutter: return i?.shutter.map { [$0] } ?? []
+        case .aperture: return i?.aperture.map { [$0] } ?? []
+        case .tags: return metaFor(clip).tags
+        }
+    }
+    /// Valeurs distinctes présentes sous le dossier pour `field`, avec leur nombre de clips - pour peupler
+    /// le panneau de filtre. Compté sur les clips qui passent déjà tous les AUTRES filtres actifs (mais pas
+    /// celui-ci), comme Lightroom : le nombre montré reste celui qu'on obtiendrait en choisissant cette
+    /// valeur-là, pas celui d'avant tout filtre.
+    func facetCounts(_ field: FilterField) -> [(value: String, count: Int)] {
+        let scoped = baseClips.filter { clip in
+            for (f, values) in fieldFilters where f != field && !values.isEmpty {
+                if Set(filterValues(f, clip)).isDisjoint(with: values) { return false }
+            }
+            return true
+        }
+        var counts: [String: Int] = [:]
+        for clip in scoped { for v in filterValues(field, clip) { counts[v, default: 0] += 1 } }
+        return counts.sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }.map { ($0.key, $0.value) }
+    }
     /// Visibilité des trois panneaux annexes de l'Explorateur (persistée) : le panneau grille/liste lui-même
     /// n'a pas d'interrupteur, rien d'autre ne resterait à l'écran si on l'éteignait aussi.
     var showSidebar = (UserDefaults.standard.object(forKey: "showSidebar") as? Bool) ?? true { didSet { UserDefaults.standard.set(showSidebar, forKey: "showSidebar") } }
@@ -211,6 +260,10 @@ final class AppModel {
     var gridColumns: Int { ClipGridLayout.columns(for: gridWidth) }
     var root: URL?
     var clips: [Clip] = []
+    /// `clips` avant application de `fieldFilters` (après recherche/note/étiquette, déjà poussées en SQL) :
+    /// sert à calculer les décomptes du panneau de filtre (`facetCounts`), qui doivent refléter ce qui reste
+    /// pour un champ une fois les AUTRES filtres appliqués, pas ce qui reste une fois CELUI-LÀ déjà appliqué.
+    private var baseClips: [Clip] = []
     var query = "" { didSet { refresh() } }
     var scanning = false
     var scanned = 0
@@ -607,18 +660,31 @@ final class AppModel {
     func refresh() {
         guard let root else { return }
         listTask?.cancel()
-        let q = query, catalog = catalog, path = root.path, rMin = ratingMin, colorF = colorFilter, hMin = heightMin, fpsF = fpsFilter, tagF = tagFilter, recursive = includeSubfolders
+        let q = query, catalog = catalog, path = root.path, rMin = ratingMin, colorF = colorFilter, recursive = includeSubfolders, fields = fieldFilters
         listTask = Task {
             try? await Task.sleep(for: .milliseconds(120)) // regroupe les frappes
             if Task.isCancelled { return }
-            async let listed = catalog.list(root: path, query: q, ratingMin: rMin, color: colorF, minHeight: hMin, fps: fpsF, tag: tagF, recursive: recursive)
+            // Résolution/cadence/codec/ISO/obturation/ouverture/mots-clés : plus poussés en SQL (voir
+            // l'ancien `minHeight`/`fps`/`tag` ici) mais filtrés ci-dessous en Swift, sur `infoCache` - le
+            // panneau « à la Lightroom » les combine librement, ce qu'une requête SQL à plusieurs valeurs
+            // par champ aurait rendu bien plus lourd à construire pour un gain négligeable (quelques
+            // centaines de clips par dossier tout au plus).
+            async let listed = catalog.list(root: path, query: q, ratingMin: rMin, color: colorF, recursive: recursive)
             async let tags = catalog.allTags(root: path)
             // Repeuplé ici (une seule requête, tout ce que le catalogue sait déjà sous ce dossier) plutôt que
             // sondé clip par clip au moment de l'affichage : couvre aussi bien ce que `probeMissing()` vient
             // de lire que ce qu'une autre voie (ex. les vignettes de la grille) a pu écrire au catalogue.
             async let info = catalog.allInfo(root: path)
-            let result = await listed
-            if !Task.isCancelled { clips = sorted(result); availableTags = await tags; infoCache = await info }
+            let result = await listed, newInfo = await info
+            if !Task.isCancelled {
+                infoCache = newInfo
+                baseClips = result
+                let filtered = fields.values.allSatisfy(\.isEmpty) ? result : result.filter { clip in
+                    fields.allSatisfy { field, values in values.isEmpty || !Set(filterValues(field, clip)).isDisjoint(with: values) }
+                }
+                clips = sorted(filtered)
+                availableTags = await tags
+            }
             if selected == nil, let name = ProcessInfo.processInfo.environment["KYNEDIT_SELECT"], let c = result.first(where: { $0.name.contains(name) }) {
                 select(c) // sélection automatique pour les essais
                 try? await Task.sleep(for: .seconds(1))

@@ -439,6 +439,9 @@ struct ClipList: View {
     /// que Nom restait figée à l'ancienne largeur, plus large (calculée une seule fois, de travers).
     let availableWidth: CGFloat
     @State private var listContentHeight: CGFloat = 0
+    /// Déplié/replié du panneau de filtre « à la Lightroom » (voir `filterPanel`) : état d'affichage pur,
+    /// pas persisté - repart replié à chaque lancement, comme un menu plutôt qu'un panneau de réglage.
+    @State private var showFilterPanel = false
     /// Largeur occupée par Nom tant qu'elle n'a pas été redimensionnée à la main (`model.width(for: .name)`
     /// reste alors `nil`) : voir `recomputeAutoNameWidth`, qui explique pourquoi ce n'est PAS une simple mesure
     /// passive du rendu.
@@ -497,6 +500,7 @@ struct ClipList: View {
                 // seulement si au moins un filtre est actif, pour ne pas alourdir l'en-tête sinon.
                 if model.filtersActive { activeFilterChips }
             }.padding(.horizontal, 16).padding(.vertical, 8)
+            if showFilterPanel { Divider().overlay(Color(hex: 0x2E2E2E)); filterPanel }
             Divider().overlay(Color(hex: 0x2E2E2E))
             if model.gridMode {
                 if model.clips.isEmpty && !model.scanning {
@@ -584,21 +588,11 @@ struct ClipList: View {
     }
     private var filters: some View {
         HStack(spacing: 10) {
-            Menu {
-                Button(L("filter.res.all")) { model.heightMin = 0 }
-                ForEach([(720, "HD 720+"), (1080, "Full HD 1080+"), (1440, "2K 1440+"), (2160, "UHD 2160+"), (4320, "8K 4320+")], id: \.0) { h in Button(h.1) { model.heightMin = h.0 } }
-            } label: { filterLabel(model.heightMin == 0 ? L("filter.res") : "≥ \(model.heightMin)p", active: model.heightMin > 0) }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            Menu {
-                Button(L("filter.fps.all")) { model.fpsFilter = 0 }
-                ForEach([23.976, 24, 25, 29.97, 30, 50, 59.94, 60], id: \.self) { f in Button(fpsText(f)) { model.fpsFilter = f } }
-            } label: { filterLabel(model.fpsFilter == 0 ? L("filter.fps") : fpsText(model.fpsFilter), active: model.fpsFilter > 0) }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            Menu {
-                Button(L("filter.tag.all")) { model.tagFilter = "" }
-                ForEach(model.availableTags, id: \.self) { t in Button(t) { model.tagFilter = t } }
-            } label: { filterLabel(model.tagFilter.isEmpty ? L("filter.tag") : model.tagFilter, active: !model.tagFilter.isEmpty) }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            // Résolution/cadence/codec/ISO/obturation/ouverture/mots-clés : un seul bouton qui déplie le
+            // panneau « à la Lightroom » (voir `filterPanel`) plutôt qu'un menu par champ - ces champs se
+            // combinent librement entre eux, ce qu'un menu à choix unique par champ ne permettait pas.
+            Button { showFilterPanel.toggle() } label: { filterLabel(L("filter.panel"), active: showFilterPanel || model.fieldFilters.values.contains { !$0.isEmpty }) }
+                .buttonStyle(.plain)
             StarRating(value: model.ratingMin, size: 13) { model.ratingMin = model.ratingMin == $0 ? 0 : $0 }
             ForEach(1...3, id: \.self) { c in
                 Circle().fill(labelColors[c]).frame(width: 10, height: 10)
@@ -608,12 +602,58 @@ struct ClipList: View {
         }.padding(.trailing, 8)
     }
 
-    /// Une puce par filtre actif (hors recherche libre), avec un bouton de réinitialisation globale à la fin.
+    /// Panneau de filtre « à la Lightroom » : une colonne par champ filtrable (voir `FilterField`), chacune
+    /// listant ses valeurs distinctes sous le dossier avec leur nombre de clips - cliquer une valeur la
+    /// bascule (OR au sein d'une colonne, AND entre colonnes, voir `AppModel.fieldFilters`). Repliable
+    /// (bouton dans `filters`) pour ne pas occuper en permanence une bande de hauteur fixe au-dessus de la grille.
+    @ViewBuilder private var filterPanel: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 20) {
+                ForEach(FilterField.allCases) { field in facetColumn(field) }
+            }.padding(.horizontal, 16).padding(.vertical, 10)
+        }
+        .frame(height: 150)
+        .background(Socle.sunken)
+    }
+
+    private func facetColumn(_ field: FilterField) -> some View {
+        let counts = model.facetCounts(field)
+        let selected = model.fieldFilters[field] ?? []
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(L(field.titleKey).uppercased()).font(.system(size: 10, weight: .semibold)).tracking(0.5).foregroundColor(Socle.subtle)
+            if counts.isEmpty {
+                Text("–").font(.system(size: 11)).foregroundColor(Socle.subtle)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(counts, id: \.value) { entry in
+                            let on = selected.contains(entry.value)
+                            HStack(spacing: 6) {
+                                Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 10)).foregroundColor(on ? Socle.accentText : Socle.subtle)
+                                Text(entry.value).font(.system(size: 11)).foregroundColor(Socle.text).lineLimit(1)
+                                Spacer(minLength: 4)
+                                Text("\(entry.count)").font(.system(size: 10)).foregroundColor(Socle.subtle)
+                            }
+                            .contentShape(Rectangle()).onTapGesture { toggleFilterValue(field, entry.value) }
+                        }
+                    }
+                }
+            }
+        }.frame(width: 170, alignment: .leading)
+    }
+
+    private func toggleFilterValue(_ field: FilterField, _ value: String) {
+        var set = model.fieldFilters[field] ?? []
+        if !set.insert(value).inserted { set.remove(value) }
+        model.fieldFilters[field] = set.isEmpty ? nil : set
+    }
+
+    /// Une puce par valeur de filtre active (hors recherche libre), avec un bouton de réinitialisation globale à la fin.
     private var activeFilterChips: some View {
         HStack(spacing: 6) {
-            if model.heightMin > 0 { chip("≥ \(model.heightMin)p") { model.heightMin = 0 } }
-            if model.fpsFilter > 0 { chip(fpsText(model.fpsFilter)) { model.fpsFilter = 0 } }
-            if !model.tagFilter.isEmpty { chip(model.tagFilter) { model.tagFilter = "" } }
+            ForEach(FilterField.allCases) { field in
+                ForEach((model.fieldFilters[field] ?? []).sorted(), id: \.self) { v in chip(v) { toggleFilterValue(field, v) } }
+            }
             if model.ratingMin > 0 { chip(String(repeating: "★", count: model.ratingMin)) { model.ratingMin = 0 } }
             if model.colorFilter > 0 { chip(L("label.\(model.colorFilter)")) { model.colorFilter = 0 } }
             Button(L("filter.reset")) { model.resetFilters() }.buttonStyle(.plain).font(.system(size: 11)).foregroundColor(Socle.accentText)
