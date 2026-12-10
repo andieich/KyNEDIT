@@ -47,23 +47,12 @@ struct InspectorPanel: View {
 
     var body: some View {
         let m = model.metaFor(clip)
-        HStack(spacing: 0) {
-            // Bande fixe (pas un calque par-dessus le contenu qui défile) pour la flèche de repli, à la
-            // Lightroom : marges franches des deux côtés assurées par la largeur de la bande elle-même,
-            // jamais mangées par le défilement comme l'aurait fait un overlay posé sur le ScrollView.
-            VStack {
-                Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(Socle.subtle)
-                    .contentShape(Rectangle())
-                    .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { model.showInspector = false } }
-                    .help(L("panel.inspector"))
-                Spacer()
-            }.frame(width: 20)
-            inspectorContent(m)
-        }
-        .frame(maxWidth: .infinity).clipped().background(Socle.surface)
-        .onAppear { noteText = m.note }
-        .onChange(of: clip.path) { noteText = model.metaFor(clip).note; tagText = "" }
+        // Repli de l'inspecteur réservé au bouton de la barre d'outils (voir ContentView.panelToggle) : plus
+        // de flèche de repli ici, pour une seule façon de montrer/cacher le panneau plutôt que deux.
+        inspectorContent(m)
+            .frame(maxWidth: .infinity).clipped().background(Socle.surface)
+            .onAppear { noteText = m.note }
+            .onChange(of: clip.path) { noteText = model.metaFor(clip).note; tagText = "" }
     }
 
     @ViewBuilder private func inspectorContent(_ m: ClipMeta) -> some View {

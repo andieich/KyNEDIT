@@ -56,8 +56,9 @@ struct PlayerPanel: View {
                             .contentShape(Rectangle()).onTapGesture { p.toggleLUT() }
                             .help(p.lutEnabled ? L("player.lut.on") : L("player.lut.off"))
                     }
+                    // Fermeture réservée au bouton de la barre d'outils (voir ContentView.panelToggle) : plus
+                    // de croix ici, pour une seule façon de montrer/cacher le panneau plutôt que deux.
                     ZoomControl(model: model)
-                    Text("✕").foregroundColor(Socle.muted).contentShape(Rectangle()).onTapGesture { model.deselect() }
                 }
                 HStack(spacing: 14) {
                     Text(p.timecode).font(.system(size: 14, weight: .semibold).monospacedDigit()).foregroundColor(Socle.textStrong).fixedSize()
