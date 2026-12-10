@@ -318,7 +318,10 @@ final class PlayerModel {
         for line in text.split(whereSeparator: \.isNewline) {
             let l = line.trimmingCharacters(in: .whitespaces)
             if l.isEmpty || l.hasPrefix("#") { continue }
-            if l.hasPrefix("LUT_3D_SIZE") { size = Int(l.split(separator: " ").last ?? "") ?? 0; continue }
+            // Certains .cube (ex. celui du DJI Mini 5 Pro) séparent la taille par une tabulation plutôt qu'une
+            // espace - split(separator: " ") seul ratait alors systématiquement la valeur (taille restée à 0,
+            // LUT silencieusement rejeté). Même ensemble d'espaces que pour les lignes de données ci-dessous.
+            if l.hasPrefix("LUT_3D_SIZE") { size = Int(l.split(whereSeparator: { $0 == " " || $0 == "\t" }).last ?? "") ?? 0; continue }
             let p = l.split(whereSeparator: { $0 == " " || $0 == "\t" }).compactMap { Float($0) }
             if p.count == 3 { floats += [p[0], p[1], p[2], 1] }
         }
