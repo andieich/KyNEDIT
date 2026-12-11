@@ -69,6 +69,15 @@ struct FolderRow: View {
             .background(isCurrent ? Socle.control : .clear, in: RoundedRectangle(cornerRadius: 4))
             .contentShape(Rectangle())
             .onTapGesture { model.open(node.url) }
+            // Un seul item, qui bascule : ajouter si pas encore favori, retirer sinon - vrai aussi bien ici
+            // (volumes/arbre) que pour la racine d'un favori affichée dans le panneau Favoris lui-même.
+            .contextMenu {
+                if model.isFavorite(node.url) {
+                    Button(L("favorites.remove")) { model.toggleFavorite(node.url) }
+                } else {
+                    Button(L("favorites.add")) { model.toggleFavorite(node.url) }
+                }
+            }
 
             if node.expanded, let children = node.children {
                 ForEach(children, id: \.url) { child in FolderRow(node: child, model: model, depth: depth + 1) }

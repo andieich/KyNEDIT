@@ -473,6 +473,15 @@ struct Sidebar: View {
             // se rattraper tout seul semble être le comportement normal (prochain rafraîchissement).
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    // N'apparaît que si au moins un favori existe : sinon une section vide n'apporterait rien,
+                    // juste de la hauteur perdue pour qui n'en a jamais ajouté (voir AppModel.favoriteFolders).
+                    if !model.favoriteFolders.isEmpty {
+                        FavoritesHeader(model: model)
+                        if model.favoritesExpanded {
+                            ForEach(model.favoriteNodes, id: \.url) { node in FolderRow(node: node, model: model) }
+                        }
+                        Divider().padding(.vertical, 8)
+                    }
                     Text(L("sidebar.volumes").uppercased()).font(.system(size: 10.5)).tracking(0.8)
                         .foregroundColor(Socle.subtle).padding(.bottom, 4)
                     ForEach(model.volumeNodes, id: \.url) { node in FolderRow(node: node, model: model) }
@@ -481,6 +490,21 @@ struct Sidebar: View {
             }
         }
         .background(Socle.surface)
+    }
+}
+
+/// En-tête repliable du panneau Favoris (voir AppModel.favoriteFolders/favoritesExpanded) : même chevron que
+/// FolderRow, pour que le geste de repli soit cohérent avec celui des dossiers eux-mêmes.
+private struct FavoritesHeader: View {
+    let model: AppModel
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "chevron.right").font(.system(size: 8.5, weight: .semibold)).foregroundColor(Socle.subtle)
+                .rotationEffect(.degrees(model.favoritesExpanded ? 90 : 0)).frame(width: 9)
+            Text(L("sidebar.favorites").uppercased()).font(.system(size: 10.5)).tracking(0.8).foregroundColor(Socle.subtle)
+        }
+        .contentShape(Rectangle().inset(by: -3)).padding(.bottom, 4)
+        .onTapGesture { model.favoritesExpanded.toggle() }
     }
 }
 

@@ -277,6 +277,28 @@ final class AppModel {
     var scanned = 0
     var volumes: [URL] = []
     var volumeNodes: [FolderTreeNode] = []
+    /// Dossiers favoris (persistés), dans l'ordre d'ajout. Des chemins, pas des signets : un volume externe
+    /// débranché fait juste disparaître ses favoris de favoriteNodes (voir rebuildFavoriteNodes), sans qu'on
+    /// perde l'entrée pour autant - elle revient dès qu'il est remonté.
+    var favoriteFolders: [URL] = AppModel.loadFavoriteFolders() {
+        didSet {
+            UserDefaults.standard.set(favoriteFolders.map { $0.path }, forKey: "favoriteFolders")
+            rebuildFavoriteNodes()
+        }
+    }
+    private static func loadFavoriteFolders() -> [URL] {
+        ((UserDefaults.standard.array(forKey: "favoriteFolders") as? [String]) ?? []).map { URL(fileURLWithPath: $0) }
+    }
+    /// Nœuds affichés dans le panneau Favoris (voir Sidebar.body) : reconstruits à chaque changement de
+    /// favoriteFolders ou de volumes montés (voir reloadVolumes), filtrés sur l'existence réelle.
+    var favoriteNodes: [FolderTreeNode] = []
+    private func rebuildFavoriteNodes() {
+        favoriteNodes = favoriteFolders.filter { FileManager.default.fileExists(atPath: $0.path) }.map { FolderTreeNode(url: $0) }
+    }
+    /// Replié/déployé du panneau Favoris (persisté), comme showSidebar et consorts ci-dessus.
+    var favoritesExpanded = (UserDefaults.standard.object(forKey: "favoritesExpanded") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(favoritesExpanded, forKey: "favoritesExpanded") }
+    }
     private var lastRefresh = 0
     private var scanTask: Task<Void, Never>?
     private var listTask: Task<Void, Never>?
@@ -348,6 +370,7 @@ final class AppModel {
     init() {
         thumbs = ThumbService(catalog: catalog); player = PlayerModel(catalog: catalog); atelier = AtelierModel(catalog: catalog); atelier.app = self
         reloadVolumes()
+        rebuildFavoriteNodes()
         // Sans ça, une carte ou un disque branché après le lancement n'apparaît jamais dans la barre
         // latérale tant qu'on n'a pas relancé l'appli - reloadVolumes() n'était appelé qu'une fois, ici,
         // au démarrage.
@@ -587,6 +610,19 @@ final class AppModel {
             scanTask?.cancel(); scanTask = nil
             root = nil; clips = []; infoCache = [:]; selected = nil; selection = []
         }
+        // Un favori sur un volume qui vient de (dé)monter doit (dis)paraître de favoriteNodes sans attendre
+        // un changement de favoriteFolders lui-même, seul autre déclencheur de rebuildFavoriteNodes.
+        rebuildFavoriteNodes()
+    }
+
+    /// Bascule `url` favori/non favori (menu contextuel du volet latéral, voir FolderRow) - comparaison sur
+    /// le chemin standardisé pour que le même dossier atteint via deux chemins équivalents (symlink résolu,
+    /// barre finale) compte comme un seul favori.
+    func isFavorite(_ url: URL) -> Bool { favoriteFolders.contains { $0.standardizedFileURL == url.standardizedFileURL } }
+    func toggleFavorite(_ url: URL) {
+        let std = url.standardizedFileURL
+        if let i = favoriteFolders.firstIndex(where: { $0.standardizedFileURL == std }) { favoriteFolders.remove(at: i) }
+        else { favoriteFolders.append(std) }
     }
 
     func chooseFolder() {
