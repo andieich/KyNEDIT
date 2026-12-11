@@ -83,9 +83,9 @@ struct ClipCard: View {
                 Rectangle().fill(Color(hex: 0x2A2A2A)).aspectRatio(16.0 / 9.0, contentMode: .fit)
                     .overlay {
                         if let cg = scrub.image {
-                            Image(decorative: cg, scale: 1).resizable().scaledToFill()
+                            thumbnailImage(Image(decorative: cg, scale: 1), aspect: CGFloat(cg.width) / CGFloat(max(cg.height, 1)))
                         } else if let d = loaded?.jpeg, let img = NSImage(data: d) {
-                            Image(nsImage: img).resizable().scaledToFill()
+                            thumbnailImage(Image(nsImage: img), aspect: img.size.height > 0 ? img.size.width / img.size.height : 16.0 / 9.0)
                         } else if loaded != nil {
                             Text(clip.ext.uppercased()).font(.system(size: 13, weight: .semibold)).foregroundColor(Socle.subtle)
                         }
@@ -134,6 +134,15 @@ struct ClipCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? Color(hex: 0x0EA5E9) : .clear, lineWidth: 2))
         .task(id: clip.path) { loaded = await service.load(clip) }
+    }
+
+    /// La vignette remplit la case 16:9 (`.fill`, comme avant) sauf pour un clip vertical (`aspect < 1`) :
+    /// la remplir aurait alors recadré l'image à une mince bande centrale, perdant tout son cadrage vertical
+    /// (symptôme signalé : un clip vertical "apparaît comme un clip large" dans la grille). En `.fit` à la
+    /// place, pour ces seuls clips-là : l'image entière reste visible, en colonnes de part et d'autre dans
+    /// la case - comme la visionneuse (mini et plein écran, voir ClipSurface) affiche déjà ce même clip.
+    @ViewBuilder private func thumbnailImage(_ image: Image, aspect: CGFloat) -> some View {
+        image.resizable().aspectRatio(contentMode: aspect < 1 ? .fit : .fill)
     }
 }
 
