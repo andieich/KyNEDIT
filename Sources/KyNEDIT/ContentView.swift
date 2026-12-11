@@ -197,6 +197,17 @@ struct ContentView: View {
         .onChange(of: model.showSidebar) { _, _ in repinExplorerWithGrace() }
         .onChange(of: model.showPlayer && model.selected != nil) { _, _ in repinExplorerWithGrace() }
         .onChange(of: model.showInspector && model.selected != nil) { _, _ in repinExplorerWithGrace() }
+        // Même repincement complet (grâce + deux passes différées) pour tout déclencheur connu de layoutToken
+        // (voir AppModel.layoutToken) - notamment la sortie du plein écran : le seul rattrapage qui existait
+        // pour ce cas-là passait par le ±2 pt de nudgeMainWindow (voir FullScreenPlayer), un simple
+        // redimensionnement de FENÊTRE qui ne déclenche qu'un repincement léger, sans grâce ni passe différée
+        // (voir repinExplorer plus bas) - pensé pour un glisser de bordure CONTINU, où « un prochain passage
+        // arrivera de toute façon ». Ici, un aller-retour ponctuel une seule fois : si la vraie passe de mise
+        // en page corrective d'AppKit tarde (le fil principal occupé, par exemple, par l'application d'une
+        // LUT au moment de quitter le plein écran), elle peut arriver après le délai de grâce de ce
+        // repincement léger sans qu'aucun second passage ne vienne la rattraper - d'où le panneau de dossiers
+        // parfois trop large après un plein écran, surtout juste après avoir appliqué une LUT.
+        .onChange(of: model.layoutToken) { _, _ in repinExplorerWithGrace() }
         // `selectedInfo` arrive après coup (sondage du fichier lancé dans une tâche async, voir AppModel.select) -
         // quasiment toujours encore nil au moment où pinPlayerDefaults() s'exécute juste au-dessus, d'où ce
         // second appel une fois l'info réellement là pour rattraper le rapport natif du clip.
